@@ -2,7 +2,6 @@ package org.pianojockl.giteahub.ui.add
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +49,7 @@ class AddFavoriteViewModel(
     private val _starMessage = MutableStateFlow<String?>(null)
     val starMessage: StateFlow<String?> = _starMessage.asStateFlow()
 
-    private var starsJob: Job? = null
+    private var starsRequest = 0
 
     fun addFromUrl(url: String, accountId: Long?) {
         if (_adding.value) return
@@ -69,12 +68,17 @@ class AddFavoriteViewModel(
     }
 
     fun loadStars(accountId: Long) {
-        starsJob?.cancel()
+        // Ignore completions from earlier requests if the account changes while loading.
+        val request = ++starsRequest
+        _stars.value = emptyList()
+        _addedStars.value = emptySet()
         _starsError.value = null
         _starMessage.value = null
         _starsLoading.value = true
-        starsJob = viewModelScope.launch {
-            repositories.importStars(accountId)
+        viewModelScope.launch {
+            val result = repositories.importStars(accountId)
+            if (request != starsRequest) return@launch
+            result
                 .onSuccess { _stars.value = it }
                 .onFailure {
                     _stars.value = emptyList()

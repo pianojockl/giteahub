@@ -56,7 +56,7 @@ class MarkdownLinksTest {
             [Guide](guide.md "Read it")
         """.trimIndent()
         val rewritten = MarkdownLinks.rewrite(markdown, "docs/index.md")
-        assertTrue(rewritten.contains("[Logo]: giteahub-image://file?path=docs%2Fimg%2Flogo.png \"Logo title\""))
+        assertTrue(rewritten.contains("[Logo]: giteahub-open://file?path=docs%2Fimg%2Flogo.png \"Logo title\""))
         assertTrue(rewritten.contains("[Guide](giteahub-open://file?path=docs%2Fguide.md \"Read it\")"))
     }
 

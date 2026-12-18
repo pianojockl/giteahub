@@ -133,13 +133,18 @@ private class ForgeImageSchemeHandler(
     private val load: suspend (String) -> ByteArray,
 ) : SchemeHandler() {
     override fun handle(raw: String, uri: Uri): ImageItem {
+        // Inline images use the image scheme. Reference definitions are always
+        // rewritten as page links (a definition can serve both links and images),
+        // so image references such as ![logo][ref] arrive here with the open scheme.
         val path = MarkdownLinks.imageSource(raw)
+            ?: MarkdownLinks.internalTarget(raw, MarkdownLinks.OPEN_SCHEME)?.path
             ?: throw IllegalStateException("Unsupported image URL")
         val bytes = runBlocking { load(path) }
         return ImageItem.withDecodingNeeded(null, ByteArrayInputStream(bytes))
     }
 
-    override fun supportedSchemes(): Collection<String> = listOf(MarkdownLinks.IMAGE_SCHEME)
+    override fun supportedSchemes(): Collection<String> =
+        listOf(MarkdownLinks.IMAGE_SCHEME, MarkdownLinks.OPEN_SCHEME)
 }
 
 private fun handleLink(

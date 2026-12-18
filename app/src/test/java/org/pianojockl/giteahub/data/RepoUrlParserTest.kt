@@ -64,6 +64,7 @@ class RepoUrlParserTest {
         assertThrows(IllegalArgumentException::class.java) { RepoUrlParser.parse("") }
         assertThrows(IllegalArgumentException::class.java) { RepoUrlParser.parse("https://github.com/only-owner") }
         assertThrows(IllegalArgumentException::class.java) { RepoUrlParser.parse("ftp://github.com/a/b") }
+        assertThrows(IllegalArgumentException::class.java) { RepoUrlParser.parse("http://gitea.example.com/owner/repo") }
         assertThrows(IllegalArgumentException::class.java) {
             val account = Account(1, ForgeKind.GITEA, "https://example.com/gitea", "me")
             RepoUrlParser.parse("https://example.com/owner/repo", account)

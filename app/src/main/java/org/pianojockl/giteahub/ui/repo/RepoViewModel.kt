@@ -2,7 +2,6 @@ package org.pianojockl.giteahub.ui.repo
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -46,8 +45,8 @@ class RepoViewModel(
     private val _readme = MutableStateFlow(ReadmeState())
     val readme: StateFlow<ReadmeState> = _readme.asStateFlow()
 
-    private var dirJob: Job? = null
-    private var readmeJob: Job? = null
+    private var dirRequest = 0
+    private var readmeRequest = 0
 
     init {
         loadDirectory("")
@@ -59,20 +58,18 @@ class RepoViewModel(
     }
 
     fun loadDirectory(path: String) {
-        dirJob?.cancel()
+        // Request counters prevent a slow earlier response from overwriting a newer directory.
+        val request = ++dirRequest
         _path.value = path
+        _entries.value = emptyList()
         _loading.value = true
         _error.value = null
-        dirJob = viewModelScope.launch {
-            runCatching { repositories.listDirectory(favoriteId, path) }
-                .onSuccess {
-                    _entries.value = it
-                    _error.value = null
-                }
-                .onFailure {
-                    _entries.value = emptyList()
-                    _error.value = friendlyMessage(it)
-                }
+        viewModelScope.launch {
+            val result = runCatching { repositories.listDirectory(favoriteId, path) }
+            if (request != dirRequest) return@launch
+            result
+                .onSuccess { _entries.value = it }
+                .onFailure { _error.value = friendlyMessage(it) }
             _loading.value = false
         }
     }
@@ -99,15 +96,17 @@ class RepoViewModel(
     }
 
     fun loadReadme() {
-        readmeJob?.cancel()
+        val request = ++readmeRequest
         _readme.value = ReadmeState(loading = true)
-        readmeJob = viewModelScope.launch {
-            runCatching { repositories.findReadme(favoriteId) }
-                .onSuccess { result ->
-                    _readme.value = if (result == null) {
+        viewModelScope.launch {
+            val result = runCatching { repositories.findReadme(favoriteId) }
+            if (request != readmeRequest) return@launch
+            result
+                .onSuccess { readme ->
+                    _readme.value = if (readme == null) {
                         ReadmeState()
                     } else {
-                        ReadmeState(content = String(result.second, Charsets.UTF_8))
+                        ReadmeState(content = String(readme.second, Charsets.UTF_8))
                     }
                 }
                 .onFailure { _readme.value = ReadmeState(error = friendlyMessage(it)) }

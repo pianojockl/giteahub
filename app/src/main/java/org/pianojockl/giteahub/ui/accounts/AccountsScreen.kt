@@ -213,7 +213,7 @@ fun AccountsScreen(
                     supportingText = {
                         Text(
                             if (kind == ForgeKind.GITHUB) {
-                                "Fine-grained PAT with read-only Contents and Metadata access (classic: repo)."
+                                "Fine-grained PAT with read-only Contents and Metadata access (Starring read is optional for star import). Classic token: repo."
                             } else {
                                 "Gitea token with repository read access."
                             },

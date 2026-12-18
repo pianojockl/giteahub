@@ -84,10 +84,31 @@ internal class GitHubApi(
     }
 
     override suspend fun listStarred(): List<StarredRepo> {
+        return try {
+            starredPages("$api/user/starred")
+        } catch (e: ForgeException) {
+            // Fine-grained tokens without the Starring permission are rejected by
+            // /user/starred. The public user endpoint still returns the stars visible
+            // to this token when it is requested by the authenticated user.
+            if (e.statusCode == 403 || e.statusCode == 404) {
+                try {
+                    val username = currentUsername()
+                    starredPages("$api/users/${enc(username)}/starred")
+                } catch (_: Exception) {
+                    throw e
+                }
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private suspend fun starredPages(base: String): List<StarredRepo> {
         val result = mutableListOf<StarredRepo>()
         for (page in 1..ForgeLimits.STAR_MAX_PAGES) {
+            val separator = if ('?' in base) '&' else '?'
             val element = http.getJson(
-                "$api/user/starred?per_page=${ForgeLimits.STAR_PAGE_SIZE}&page=$page",
+                "$base${separator}per_page=${ForgeLimits.STAR_PAGE_SIZE}&page=$page",
             )
             val array = element as? JsonArray ?: break
             array.mapNotNullTo(result) { parseRepoSummary(it) }

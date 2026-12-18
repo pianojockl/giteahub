@@ -223,6 +223,12 @@ fun AddFavoriteScreen(
                         )
                     }
                 } else {
+                    item {
+                        InfoBanner(
+                            "Importing stars is one-way: pick the repositories you want, and they become local favorites. " +
+                                "If GitHub rejects the star list, the app falls back to the stars visible to the token.",
+                        )
+                    }
                     if (starsError != null) {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

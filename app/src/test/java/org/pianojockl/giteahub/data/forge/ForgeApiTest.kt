@@ -156,4 +156,21 @@ class ForgeApiTest {
         assertEquals("a", stars[0].owner)
         assertEquals("/user/starred?per_page=50&page=1", server.takeRequest().path)
     }
+
+    @Test
+    fun githubStarImportFallsBackForFineGrainedTokens() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"message":"Resource not accessible by personal access token"}"""))
+        server.enqueue(MockResponse().setBody("""{"login":"me"}"""))
+        server.enqueue(
+            MockResponse().setBody(
+                """[{"owner":{"login":"b"},"name":"two","description":null,"html_url":"https://github.com/b/two"}]""",
+            ),
+        )
+        val api = GitHubApi(client, "fine-grained", apiBase())
+        val stars = api.listStarred()
+        assertEquals("b", stars.single().owner)
+        assertEquals("/user/starred?per_page=50&page=1", server.takeRequest().path)
+        assertEquals("/user", server.takeRequest().path)
+        assertEquals("/users/me/starred?per_page=50&page=1", server.takeRequest().path)
+    }
 }

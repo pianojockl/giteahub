@@ -6,7 +6,7 @@ the most recent commit on the default branch rather than by unreliable forge met
 
 Built with Kotlin and Jetpack Compose, in the Catppuccin colour palette.
 
-## Features (0.1.0)
+## Features (0.1.1)
 
 - [x] Local favorites from GitHub and self-hosted Gitea/Forgejo, added by URL
 - [x] One-way import from the repositories you have starred on a connected account
@@ -48,12 +48,20 @@ Every successful run uploads a versioned APK as the `giteahub-debug` workflow ar
 Tags named `v*` also publish a GitHub Release. The debug signing key is cached in CI, so
 new builds install over older ones with `adb install -r`.
 
+Latest APK: [v0.1.1](https://github.com/pianojockl/giteahub/releases/latest), or download
+`giteahub-0.1.1-debug.apk` from the releases page and open it on the phone. With `gh`:
+
+```sh
+gh release download v0.1.1 --repo pianojockl/giteahub --pattern '*.apk'
+adb install -r giteahub-0.1.1-debug.apk
+```
+
 Requires Android 8.0 (API 26) or newer; compiled and targeted against Android 17 (API 37).
 
 ## Accounts and tokens
 
 - **Public repositories** need no account. Add them by pasting `https://github.com/owner/repo` or `https://your-gitea/owner/repo`.
-- **GitHub private repositories / star import:** create a fine-grained personal access token with read-only **Contents** and **Metadata** access for the repositories you want, or a classic token with `repo` scope. For public-only use, no token is needed; a token also gives a higher API rate limit.
+- **GitHub private repositories / star import:** create a fine-grained personal access token with read-only **Contents** and **Metadata** access for the repositories you want, or a classic token with `repo` scope. For public-only use, no token is needed; a token also gives a higher API rate limit. Star import first calls `/user/starred`, then falls back to your visible stars through `/users/{username}/starred` if a fine-grained token lacks the Starring permission.
 - **Gitea private repositories / star import:** create a token under *Settings → Applications* with repository read access.
 - Gitea servers must use HTTPS. A server hosted under a sub-path (for example `https://example.com/gitea`) works when that server's account is selected.
 

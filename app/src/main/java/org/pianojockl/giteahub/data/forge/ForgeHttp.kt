@@ -14,6 +14,8 @@ import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import org.pianojockl.giteahub.data.model.CommitInfo
+import org.pianojockl.giteahub.data.model.StarredRepo
 import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import java.text.SimpleDateFormat

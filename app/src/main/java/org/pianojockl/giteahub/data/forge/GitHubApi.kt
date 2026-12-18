@@ -15,6 +15,7 @@ import okhttp3.OkHttpClient
 internal class GitHubApi(
     client: OkHttpClient,
     token: String?,
+    private val api: String = ForgeUrls.GITHUB_API,
 ) : ForgeApi {
 
     private val http = ForgeHttp(
@@ -22,8 +23,6 @@ internal class GitHubApi(
         authHeader = token?.takeIf { it.isNotBlank() }?.let { "Authorization" to "Bearer $it" },
         extraHeaders = mapOf("X-GitHub-Api-Version" to "2022-11-28"),
     )
-
-    private val api = ForgeUrls.GITHUB_API
 
     private fun repoUrl(ref: RepoRef): String =
         "$api/repos/${enc(ref.owner)}/${enc(ref.repo)}"

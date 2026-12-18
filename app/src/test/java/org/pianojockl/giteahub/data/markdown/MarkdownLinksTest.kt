@@ -12,7 +12,8 @@ class MarkdownLinksTest {
     fun resolvesRelativeAndRootPaths() {
         assertEquals("docs/img/a b.png", MarkdownLinks.resolveRelativePath("docs/guide/intro.md", "../img/a%20b.png"))
         assertEquals("assets/logo.png", MarkdownLinks.resolveRelativePath("README.md", "/assets/logo.png"))
-        assertEquals("README.md", MarkdownLinks.resolveRelativePath("README.md", "./"))
+        assertEquals("docs", MarkdownLinks.resolveRelativePath("docs/readme.md", "."))
+        assertEquals("", MarkdownLinks.resolveRelativePath("README.md", "/"))
         assertNull(MarkdownLinks.resolveRelativePath("README.md", "../../outside.md"))
     }
 

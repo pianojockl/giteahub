@@ -40,7 +40,10 @@ class AccountRepository(
                 val serverUrl = ForgeUrls.normalizeServerUrl(kind, rawServerUrl)
                 if (kind == ForgeKind.GITEA) {
                     val uri = runCatching { URI(serverUrl) }.getOrNull()
-                    require(uri?.host != null) { "Enter a valid Gitea server URL, for example https://gitea.example.com." }
+                        ?: throw IllegalArgumentException(
+                            "Enter a valid Gitea server URL, for example https://gitea.example.com.",
+                        )
+                    require(uri.host != null) { "Enter a valid Gitea server URL, for example https://gitea.example.com." }
                     require(uri.scheme == "https") { "The Gitea server URL must start with https://." }
                 }
                 val api = apiFactory.create(kind, serverUrl, token)

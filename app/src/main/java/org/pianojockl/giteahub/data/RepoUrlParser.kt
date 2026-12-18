@@ -55,6 +55,10 @@ object RepoUrlParser {
             return ParsedRepo(ForgeKind.GITHUB, ForgeUrls.GITHUB_SERVER, cleanSegment(segments[0]), cleanRepo(segments[1]))
         }
 
+        require(kind == ForgeKind.GITHUB || scheme == "https") {
+            "Gitea repository URLs must use https://."
+        }
+
         require(segments.size >= 2) { "Enter a URL like https://gitea.example.com/owner/repo." }
         val authority = uri.rawAuthority?.lowercase() ?: host
         val serverUrl = "$scheme://$authority"

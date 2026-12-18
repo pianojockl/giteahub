@@ -1,0 +1,177 @@
+package org.pianojockl.giteahub.data.forge
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.ByteArrayOutputStream
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.time.OffsetDateTime
+import java.util.Date
+import java.util.Locale
+
+internal val forgeJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+internal fun enc(value: String): String =
+    URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+/** Encodes a repo path while keeping '/' separators. */
+internal fun encPath(path: String): String =
+    path.split('/').filter { it.isNotEmpty() }.joinToString("/") { enc(it) }
+
+internal fun parseDate(value: String?): Long? {
+    if (value.isNullOrBlank()) return null
+    return runCatching { OffsetDateTime.parse(value).toInstant().toEpochMilli() }.getOrNull()
+}
+
+internal fun JsonObject.str(name: String): String? {
+    val element = this[name] ?: return null
+    if (element is JsonNull) return null
+    return (element as? JsonPrimitive)?.contentOrNull
+}
+
+internal fun JsonObject.long(name: String): Long? = (this[name] as? JsonPrimitive)?.longOrNull
+
+internal fun JsonObject.bool(name: String): Boolean = (this[name] as? JsonPrimitive)?.booleanOrNull ?: false
+
+internal fun JsonObject.obj(name: String): JsonObject? = this[name] as? JsonObject
+
+internal fun JsonObject.arr(name: String): JsonArray? = this[name] as? JsonArray
+
+internal fun JsonElement.asObjectOrNull(): JsonObject? = this as? JsonObject
+
+/** Small shared HTTP layer for GitHub and Gitea API calls. */
+internal class ForgeHttp(
+    private val client: OkHttpClient,
+    private val authHeader: Pair<String, String>?,
+    private val extraHeaders: Map<String, String> = emptyMap(),
+) {
+    suspend fun getText(url: String, accept: String = "application/json"): String =
+        withContext(Dispatchers.IO) {
+            execute(url, accept).use { response ->
+                val bytes = response.body?.let { readLimited(it.byteStream()) } ?: ByteArray(0)
+                checkResponse(response, bytes)
+                String(bytes, Charsets.UTF_8)
+            }
+        }
+
+    suspend fun getJson(url: String, accept: String = "application/json"): JsonElement =
+        forgeJson.parseToJsonElement(getText(url, accept))
+
+    suspend fun getBytes(url: String, accept: String): FilePayloadResult = withContext(Dispatchers.IO) {
+        execute(url, accept).use { response ->
+            val body = response.body
+            val bytes = body?.let { readLimited(it.byteStream()) } ?: ByteArray(0)
+            checkResponse(response, bytes)
+            FilePayloadResult(bytes, response.header("Content-Type"))
+        }
+    }
+
+    private fun execute(url: String, accept: String): Response {
+        val builder = Request.Builder()
+            .url(url)
+            .header("Accept", accept)
+            .header("User-Agent", "GiteaHub")
+        authHeader?.let { (name, value) -> builder.header(name, value) }
+        extraHeaders.forEach { (name, value) -> builder.header(name, value) }
+        return try {
+            client.newCall(builder.build()).execute()
+        } catch (e: java.io.IOException) {
+            throw ForgeException(null, "Network error: ${e.message ?: "could not reach the server"}")
+        }
+    }
+
+    private fun readLimited(stream: java.io.InputStream): ByteArray {
+        stream.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > ForgeLimits.MAX_RESPONSE_BYTES) {
+                    throw ForgeException(
+                        null,
+                        "This file is larger than ${ForgeLimits.MAX_RESPONSE_BYTES / (1024 * 1024)} MB and cannot be opened in GiteaHub.",
+                    )
+                }
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
+        }
+    }
+
+    private fun checkResponse(response: Response, body: ByteArray) {
+        if (response.isSuccessful) return
+        val message = runCatching {
+            val parsed = forgeJson.parseToJsonElement(String(body, Charsets.UTF_8))
+            (parsed as? JsonObject)?.str("message")
+                ?: (parsed as? JsonObject)?.str("error")
+        }.getOrNull()
+        val code = response.code
+        val friendly = when {
+            code == 401 -> "Authentication failed or the token has expired."
+            code == 403 || code == 429 -> rateLimitMessage(response) ?: (message ?: "Access forbidden (HTTP $code).")
+            code == 404 -> "Not found, or this token has no access (HTTP 404)."
+            else -> message ?: "Server returned HTTP $code."
+        }
+        throw ForgeException(code, friendly)
+    }
+
+    private fun rateLimitMessage(response: Response): String? {
+        val remaining = response.header("X-RateLimit-Remaining")
+        if (response.code != 429 && remaining != "0") return null
+        val reset = response.header("X-RateLimit-Reset")?.toLongOrNull()
+        if (reset == null) return "Rate limit reached. Try again later, or add an account token."
+        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(reset * 1000))
+        return "Rate limit reached. Try again at $time, or add an account token."
+    }
+}
+
+internal data class FilePayloadResult(val bytes: ByteArray, val contentType: String?)
+
+internal fun parseCommitElement(element: JsonElement): CommitInfo? {
+    val obj = element as? JsonObject ?: return null
+    val commit = obj.obj("commit") ?: return null
+    val sha = obj.str("sha") ?: return null
+    val message = commit.str("message") ?: ""
+    val author = commit.obj("author")
+    val committer = commit.obj("committer")
+    val date = parseDate(committer?.str("date"))
+        ?: parseDate(author?.str("date"))
+        ?: parseDate(obj.str("created"))
+        ?: 0L
+    val authorName = committer?.str("name")?.takeIf { it.isNotBlank() }
+        ?: author?.str("name").orEmpty()
+    return CommitInfo(
+        sha = sha,
+        title = message.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { "(no commit message)" },
+        authorName = authorName,
+        date = date,
+        htmlUrl = obj.str("html_url").orEmpty(),
+    )
+}
+
+internal fun parseRepoSummary(element: JsonElement): StarredRepo? {
+    val obj = element as? JsonObject ?: return null
+    val owner = obj.obj("owner")?.str("login") ?: obj.obj("owner")?.str("username") ?: return null
+    val name = obj.str("name") ?: return null
+    return StarredRepo(
+        owner = owner,
+        repo = name,
+        description = obj.str("description").orEmpty(),
+        htmlUrl = obj.str("html_url").orEmpty(),
+    )
+}

@@ -1,0 +1,166 @@
+package org.pianojockl.giteahub.ui.markdown
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.text.method.LinkMovementMethod
+import android.util.TypedValue
+import android.widget.TextView
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import io.noties.markwon.AbstractMarkwonPlugin
+import io.noties.markwon.Markwon
+import io.noties.markwon.MarkwonConfiguration
+import io.noties.markwon.core.MarkwonTheme
+import io.noties.markwon.ext.tables.TablePlugin
+import io.noties.markwon.ext.tasklist.TaskListPlugin
+import io.noties.markwon.image.ImageItem
+import io.noties.markwon.image.ImagesPlugin
+import io.noties.markwon.image.SchemeHandler
+import io.noties.markwon.image.network.OkHttpNetworkSchemeHandler
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import org.pianojockl.giteahub.data.markdown.MarkdownLinks
+import org.pianojockl.giteahub.data.model.FilePayload
+import java.io.ByteArrayInputStream
+
+/**
+ * Renders untrusted repository Markdown in a TextView via Markwon. No WebView,
+ * no JavaScript and no raw HTML are used.
+ */
+@Composable
+fun MarkdownView(
+    markdown: String,
+    currentPath: String,
+    loadImage: suspend (String) -> FilePayload,
+    onOpenInternal: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val loader by rememberUpdatedState(loadImage)
+    val openInternal by rememberUpdatedState(onOpenInternal)
+    val rewritten = remember(markdown, currentPath) { MarkdownLinks.rewrite(markdown, currentPath) }
+
+    val markwon = remember(
+        currentPath,
+        colors.primary,
+        colors.onSurface,
+        colors.surfaceContainerHigh,
+        colors.surfaceContainer,
+        colors.outlineVariant,
+        colors.error,
+    ) {
+        Markwon.builder(context)
+            .usePlugin(ImagesPlugin.create(object : ImagesPlugin.ImagesConfigure {
+                override fun configureImages(plugin: ImagesPlugin) {
+                    plugin.addSchemeHandler(
+                        ForgeImageSchemeHandler { path -> loader(path).bytes },
+                    )
+                    plugin.addSchemeHandler(OkHttpNetworkSchemeHandler.create(OkHttpClient()))
+                    plugin.placeholderProvider { ColorDrawable(AndroidColor.TRANSPARENT) }
+                    plugin.errorHandler { _, _ ->
+                        // Keep layout stable for broken images; the link text still explains context.
+                        ColorDrawable(AndroidColor.TRANSPARENT)
+                    }
+                }
+            }))
+            .usePlugin(TablePlugin.create(context))
+            .usePlugin(TaskListPlugin.create(context))
+            .usePlugin(object : AbstractMarkwonPlugin() {
+                override fun configureTheme(builder: MarkwonTheme.Builder) {
+                    builder
+                        .linkColor(colors.primary.toArgb())
+                        .isLinkUnderlined(true)
+                        .codeTextColor(colors.onSurface.toArgb())
+                        .codeBackgroundColor(colors.surfaceContainerHigh.toArgb())
+                        .codeBlockTextColor(colors.onSurface.toArgb())
+                        .codeBlockBackgroundColor(colors.surfaceContainer.toArgb())
+                        .blockQuoteColor(colors.primary.toArgb())
+                        .blockQuoteWidth(dp(context, 3))
+                        .thematicBreakColor(colors.outlineVariant.toArgb())
+                        .headingBreakColor(colors.outlineVariant.toArgb())
+                        .codeTypeface(Typeface.MONOSPACE)
+                        .codeBlockTypeface(Typeface.MONOSPACE)
+                }
+
+                override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
+                    builder.linkResolver { _, link ->
+                        handleLink(context, link, currentPath, openInternal)
+                    }
+                }
+            })
+            .build()
+    }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            TextView(ctx).apply {
+                setTextIsSelectable(true)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setLineSpacing(0f, 1.12f)
+                setPadding(0, 0, 0, 0)
+                setBackgroundColor(AndroidColor.TRANSPARENT)
+                movementMethod = LinkMovementMethod.getInstance()
+            }
+        },
+        update = { textView ->
+            textView.setTextColor(colors.onSurface.toArgb())
+            textView.setLinkTextColor(colors.primary.toArgb())
+            markwon.setMarkdown(textView, rewritten)
+            textView.movementMethod = LinkMovementMethod.getInstance()
+        },
+    )
+}
+
+private fun dp(context: Context, value: Int): Int =
+    TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), context.resources.displayMetrics).toInt()
+
+private class ForgeImageSchemeHandler(
+    private val load: suspend (String) -> ByteArray,
+) : SchemeHandler() {
+    override fun handle(raw: String, uri: Uri): ImageItem {
+        val path = MarkdownLinks.imageSource(raw)
+            ?: throw IllegalStateException("Unsupported image URL")
+        val bytes = runBlocking { load(path) }
+        return ImageItem.withDecodingNeeded(null, ByteArrayInputStream(bytes))
+    }
+
+    override fun supportedSchemes(): Collection<String> = listOf(MarkdownLinks.IMAGE_SCHEME)
+}
+
+private fun handleLink(
+    context: Context,
+    link: String,
+    currentPath: String,
+    onOpenInternal: (String) -> Unit,
+) {
+    if (link.startsWith("#")) return
+    if (link.startsWith("${MarkdownLinks.OPEN_SCHEME}:")) {
+        val target = MarkdownLinks.internalTarget(link) ?: return
+        // Same-file heading links are not scrolled yet; avoid reloading the page.
+        if (target.path == currentPath) return
+        onOpenInternal(target.path)
+        return
+    }
+    val uri = runCatching { Uri.parse(link) }.getOrNull() ?: return
+    val scheme = uri.scheme?.lowercase()
+    if (scheme == "http" || scheme == "https" || scheme == "mailto") {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+}

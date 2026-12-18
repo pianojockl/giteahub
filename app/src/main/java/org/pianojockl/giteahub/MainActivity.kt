@@ -5,17 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.pianojockl.giteahub.data.settings.AppAccent
 import org.pianojockl.giteahub.data.settings.AppThemeMode
+import org.pianojockl.giteahub.ui.GiteaHubNavHost
 import org.pianojockl.giteahub.ui.theme.GiteaHubTheme
 
 class MainActivity : ComponentActivity() {
@@ -39,9 +36,7 @@ class MainActivity : ComponentActivity() {
                 systemDark = isSystemInDarkTheme(),
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("GiteaHub", style = MaterialTheme.typography.headlineMedium)
-                    }
+                    GiteaHubNavHost(container = container)
                 }
             }
         }

@@ -203,7 +203,7 @@ class RepositoryStore(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!forceRefresh && cachedEntries != null) cachedEntries else throw e
+            if (!forceRefresh && cachedEntries != null && canFallbackToStale(e)) cachedEntries else throw e
         }
     }
 
@@ -244,7 +244,7 @@ class RepositoryStore(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!forceRefresh && cached != null) {
+            if (!forceRefresh && cached != null && canFallbackToStale(e)) {
                 cacheDao.touchFile(favoriteId, refName, path, now)
                 FilePayload(path, cached.bytes, cached.contentType)
             } else {
@@ -497,6 +497,10 @@ class RepositoryStore(
             listOf(kind.name, serverUrl, owner, repo).joinToString("|") { it.lowercase(Locale.ROOT) }
     }
 }
+
+/** Stale cache fallback is for network/rate-limit/server failures, not missing or unauthorised resources. */
+private fun canFallbackToStale(error: Throwable): Boolean =
+    error !is ForgeException || (error.statusCode != 401 && error.statusCode != 404)
 
 fun sortFavorites(
     favorites: List<Favorite>,

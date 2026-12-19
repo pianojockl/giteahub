@@ -10,7 +10,7 @@ class MarkdownAnchorsTest {
     fun slugifiesLikeGithub() {
         assertEquals("hello-world", MarkdownAnchors.slugify("Hello, World!"))
         assertEquals("c--c", MarkdownAnchors.slugify("C++ & C#"))
-        assertEquals("install-and-run", MarkdownAnchors.slugify("  Install & Run  "))
+        assertEquals("install--run", MarkdownAnchors.slugify("  Install & Run  "))
         assertEquals("über-große", MarkdownAnchors.slugify("Über große"))
         assertEquals("a_b-c", MarkdownAnchors.slugify("A_b C"))
     }

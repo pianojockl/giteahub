@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -79,6 +80,8 @@ fun FileScreen(
     state: FileUiState,
     loadFile: suspend (String) -> FilePayload,
     streamFile: suspend ((InputStream) -> Unit) -> Unit,
+    canEdit: Boolean,
+    onEdit: () -> Unit,
     onOpenFile: (String) -> Unit,
     onRetry: () -> Unit,
     onBack: () -> Unit,
@@ -167,6 +170,12 @@ fun FileScreen(
                     }
                 },
                 actions = {
+                    val editable = state is FileUiState.Markdown || state is FileUiState.Code
+                    if (canEdit && editable) {
+                        IconButton(onClick = onEdit, enabled = !transferInProgress) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Edit file")
+                        }
+                    }
                     IconButton(
                         onClick = {
                             if (transferInProgress || !canTransfer) return@IconButton

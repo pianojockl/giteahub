@@ -399,6 +399,7 @@ class ForgeApiTest {
         assertEquals(409, (conflict as ForgeException).statusCode)
         assertTrue(conflict.message.orEmpty().startsWith("Conflict:"))
         server.takeRequest()
+        Unit
     }
 
     @Test

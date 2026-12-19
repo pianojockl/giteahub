@@ -21,6 +21,9 @@ class AccountsViewModel(private val repository: AccountRepository) : ViewModel()
     private val _adding = MutableStateFlow(false)
     val adding: StateFlow<Boolean> = _adding.asStateFlow()
 
+    private val _updatingWrite = MutableStateFlow(false)
+    val updatingWrite: StateFlow<Boolean> = _updatingWrite.asStateFlow()
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -30,19 +33,44 @@ class AccountsViewModel(private val repository: AccountRepository) : ViewModel()
     private val _addedEvent = MutableStateFlow(0L)
     val addedEvent: StateFlow<Long> = _addedEvent.asStateFlow()
 
-    fun add(kind: ForgeKind, serverUrl: String, token: String) {
+    private val _writeEvent = MutableStateFlow(0L)
+    val writeEvent: StateFlow<Long> = _writeEvent.asStateFlow()
+
+    fun add(kind: ForgeKind, serverUrl: String, token: String, writeToken: String? = null) {
         if (_adding.value) return
         viewModelScope.launch {
             _adding.value = true
             _error.value = null
             _message.value = null
-            repository.add(kind, serverUrl, token)
+            repository.add(kind, serverUrl, token, writeToken)
                 .onSuccess {
-                    _message.value = "Connected as @${it.username} on ${it.kind.label}."
+                    _message.value = "Connected as @${it.username} on ${it.kind.label}." +
+                        if (it.canWrite) " Editing enabled with a write token." else ""
                     _addedEvent.value = System.currentTimeMillis()
                 }
                 .onFailure { _error.value = friendlyMessage(it) }
             _adding.value = false
+        }
+    }
+
+    /** Enables editing with a validated write token, or disables it when [writeToken] is null/blank. */
+    fun setWriteToken(accountId: Long, writeToken: String?) {
+        if (_updatingWrite.value) return
+        viewModelScope.launch {
+            _updatingWrite.value = true
+            _error.value = null
+            _message.value = null
+            repository.setWriteToken(accountId, writeToken)
+                .onSuccess {
+                    _message.value = if (it.canWrite) {
+                        "Editing enabled for @${it.username}. Files can now be edited from the file viewer."
+                    } else {
+                        "Editing disabled for @${it.username}. The write token was removed."
+                    }
+                    _writeEvent.value = System.currentTimeMillis()
+                }
+                .onFailure { _error.value = friendlyMessage(it) }
+            _updatingWrite.value = false
         }
     }
 

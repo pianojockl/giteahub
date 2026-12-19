@@ -549,8 +549,13 @@ class RepositoryStore(
             if (local != null) {
                 val merged = mutableMapOf<String, Long>()
                 for (entry in entries) {
-                    cachedByPath[entry.path]?.lastModifiedAt?.let { merged[entry.path] = it }
-                        ?: local[entry.path]?.let { merged[entry.path] = it }
+                    val cachedDate = cachedByPath[entry.path]?.lastModifiedAt
+                    val localDate = local[entry.path]
+                    if (cachedDate != null) {
+                        merged[entry.path] = cachedDate
+                    } else if (localDate != null) {
+                        merged[entry.path] = localDate
+                    }
                 }
                 return@withContext EntryDatesResult(merged, null)
             }

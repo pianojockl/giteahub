@@ -2,6 +2,7 @@ package org.pianojockl.giteahub.ui
 
 import android.util.Base64
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -21,6 +22,8 @@ import org.pianojockl.giteahub.ui.add.AddFavoriteScreen
 import org.pianojockl.giteahub.ui.add.AddFavoriteViewModel
 import org.pianojockl.giteahub.ui.commit.CommitScreen
 import org.pianojockl.giteahub.ui.commit.CommitViewModel
+import org.pianojockl.giteahub.ui.edit.EditScreen
+import org.pianojockl.giteahub.ui.edit.EditViewModel
 import org.pianojockl.giteahub.ui.favorites.FavoritesScreen
 import org.pianojockl.giteahub.ui.favorites.FavoritesViewModel
 import org.pianojockl.giteahub.ui.file.FileScreen
@@ -40,10 +43,12 @@ private const val ROUTE_OFFLINE = "offline"
 private const val ROUTE_REPO = "repo/{favoriteId}"
 private const val ROUTE_FILE = "file/{favoriteId}/{refToken}/{pathToken}"
 private const val ROUTE_COMMIT = "commit/{favoriteId}/{sha}"
+private const val ROUTE_EDIT = "edit/{favoriteId}/{refToken}/{pathToken}"
 private const val ARG_FAVORITE_ID = "favoriteId"
 private const val ARG_REF_TOKEN = "refToken"
 private const val ARG_PATH_TOKEN = "pathToken"
 private const val ARG_SHA = "sha"
+private const val FILE_EDITED_SIGNAL = "file_edited"
 
 private fun repoRoute(favoriteId: Long): String = "repo/$favoriteId"
 
@@ -51,6 +56,9 @@ private fun fileRoute(favoriteId: Long, ref: String, path: String): String =
     "file/$favoriteId/${encodeToken(ref)}/${encodeToken(path)}"
 
 private fun commitRoute(favoriteId: Long, sha: String): String = "commit/$favoriteId/$sha"
+
+private fun editRoute(favoriteId: Long, ref: String, path: String): String =
+    "edit/$favoriteId/${encodeToken(ref)}/${encodeToken(path)}"
 
 private fun encodeToken(value: String): String =
     Base64.encodeToString(
@@ -163,17 +171,22 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val viewModel: AccountsViewModel = viewModel(factory = factory)
             val accounts by viewModel.accounts.collectAsStateWithLifecycle()
             val adding by viewModel.adding.collectAsStateWithLifecycle()
+            val updatingWrite by viewModel.updatingWrite.collectAsStateWithLifecycle()
             val error by viewModel.error.collectAsStateWithLifecycle()
             val message by viewModel.message.collectAsStateWithLifecycle()
             val addedEvent by viewModel.addedEvent.collectAsStateWithLifecycle()
+            val writeEvent by viewModel.writeEvent.collectAsStateWithLifecycle()
 
             AccountsScreen(
                 accounts = accounts,
                 adding = adding,
+                updatingWrite = updatingWrite,
                 error = error,
                 message = message,
                 addedEvent = addedEvent,
+                writeEvent = writeEvent,
                 onAdd = viewModel::add,
+                onSetWriteToken = viewModel::setWriteToken,
                 onDelete = viewModel::delete,
                 onClearMessages = viewModel::clearMessages,
                 onBack = { navController.popBackStack() },
@@ -301,6 +314,13 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             }
             val viewModel: FileViewModel = viewModel(factory = factory)
             val state by viewModel.state.collectAsStateWithLifecycle()
+            val canEdit by viewModel.canEdit.collectAsStateWithLifecycle()
+            val refreshSignal by entry.savedStateHandle
+                .getStateFlow(FILE_EDITED_SIGNAL, 0L)
+                .collectAsStateWithLifecycle()
+            LaunchedEffect(refreshSignal) {
+                if (refreshSignal > 0L) viewModel.load(force = true)
+            }
 
             FileScreen(
                 ref = ref,
@@ -310,9 +330,44 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 streamFile = { sink ->
                     container.repositories.streamFile(favoriteId, ref, path) { input -> sink(input) }
                 },
+                canEdit = canEdit,
+                onEdit = { navController.navigate(editRoute(favoriteId, ref, path)) },
                 onOpenFile = { p -> navController.navigate(fileRoute(favoriteId, ref, p)) },
                 onRetry = { viewModel.load(force = true) },
                 onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = ROUTE_EDIT,
+            arguments = listOf(
+                navArgument(ARG_FAVORITE_ID) { type = NavType.LongType },
+                navArgument(ARG_REF_TOKEN) { type = NavType.StringType },
+                navArgument(ARG_PATH_TOKEN) { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
+            val requestedRef = decodeToken(entry.arguments?.getString(ARG_REF_TOKEN).orEmpty())
+            val path = decodeToken(entry.arguments?.getString(ARG_PATH_TOKEN).orEmpty())
+            val factory = remember(container, favoriteId, requestedRef, path) {
+                viewModelFactory {
+                    initializer {
+                        EditViewModel(container.repositories, favoriteId, requestedRef, path)
+                    }
+                }
+            }
+            val viewModel: EditViewModel = viewModel(factory = factory)
+            EditScreen(
+                viewModel = viewModel,
+                path = path,
+                onBack = { navController.popBackStack() },
+                onCommitted = {
+                    navController.previousBackStackEntry?.savedStateHandle?.set(
+                        FILE_EDITED_SIGNAL,
+                        System.currentTimeMillis(),
+                    )
+                    navController.popBackStack()
+                },
             )
         }
 

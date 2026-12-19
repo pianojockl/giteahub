@@ -47,8 +47,12 @@ class FileViewModel(
     private val _state = MutableStateFlow<FileUiState>(FileUiState.Loading)
     val state: StateFlow<FileUiState> = _state.asStateFlow()
 
+    private val _canEdit = MutableStateFlow(false)
+    val canEdit: StateFlow<Boolean> = _canEdit.asStateFlow()
+
     init {
         load()
+        viewModelScope.launch { _canEdit.value = repositories.canEdit(favoriteId) }
     }
 
     /** Loads from the preview cache when possible; [force] bypasses cache freshness. */

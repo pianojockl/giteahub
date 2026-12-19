@@ -60,10 +60,13 @@ import org.pianojockl.giteahub.ui.components.InfoBanner
 fun AccountsScreen(
     accounts: List<Account>,
     adding: Boolean,
+    updatingWrite: Boolean,
     error: String?,
     message: String?,
     addedEvent: Long,
-    onAdd: (ForgeKind, String, String) -> Unit,
+    writeEvent: Long,
+    onAdd: (ForgeKind, String, String, String?) -> Unit,
+    onSetWriteToken: (Long, String?) -> Unit,
     onDelete: (Long) -> Unit,
     onClearMessages: () -> Unit,
     onBack: () -> Unit,
@@ -73,13 +76,87 @@ fun AccountsScreen(
     var serverUrl by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var tokenVisible by remember { mutableStateOf(false) }
+    var writeToken by remember { mutableStateOf("") }
+    var writeTokenVisible by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Account?>(null) }
+    var editingAccess by remember { mutableStateOf<Account?>(null) }
+    var editWriteToken by remember { mutableStateOf("") }
+    var editWriteVisible by remember { mutableStateOf(false) }
 
     LaunchedEffect(addedEvent) {
         if (addedEvent > 0L) {
             token = ""
             tokenVisible = false
+            writeToken = ""
+            writeTokenVisible = false
         }
+    }
+    LaunchedEffect(writeEvent) {
+        if (writeEvent > 0L && editingAccess != null) {
+            editingAccess = null
+            editWriteToken = ""
+            editWriteVisible = false
+        }
+    }
+
+    editingAccess?.let { account ->
+        AlertDialog(
+            onDismissRequest = { if (!updatingWrite) editingAccess = null },
+            title = { Text(if (account.canWrite) "Write access" else "Enable editing") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Account @${account.username} (${account.kind.label}). Editing is read-only unless you " +
+                            "provide a separate write token. The token is validated against this account and encrypted " +
+                            "with the Android Keystore; it is only used when you commit an edit.",
+                    )
+                    Text(
+                        if (account.kind == ForgeKind.GITHUB) {
+                            "GitHub: fine-grained token with Contents read/write (or classic token with repo scope)."
+                        } else {
+                            "Gitea: token with repository read/write access."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = editWriteToken,
+                        onValueChange = { editWriteToken = it },
+                        label = { Text("Write token") },
+                        singleLine = true,
+                        visualTransformation = if (editWriteVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { editWriteVisible = !editWriteVisible }) {
+                                Icon(
+                                    if (editWriteVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (editWriteVisible) "Hide token" else "Show token",
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (error != null) ErrorBanner(error)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { onSetWriteToken(account.id, editWriteToken) },
+                    enabled = !updatingWrite && editWriteToken.isNotBlank(),
+                ) { Text(if (updatingWrite) "Checking…" else "Save & verify") }
+            },
+            dismissButton = {
+                Row {
+                    if (account.canWrite) {
+                        TextButton(
+                            onClick = { onSetWriteToken(account.id, null) },
+                            enabled = !updatingWrite,
+                        ) { Text("Disable editing") }
+                    }
+                    TextButton(onClick = { editingAccess = null }, enabled = !updatingWrite) { Text("Cancel") }
+                }
+            },
+        )
     }
 
     pendingDelete?.let { account ->
@@ -157,6 +234,21 @@ fun AccountsScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                Text(
+                                    if (account.canWrite) "Read + write · editing enabled" else "Read-only account",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (account.canWrite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    onClearMessages()
+                                    editWriteToken = ""
+                                    editWriteVisible = false
+                                    editingAccess = account
+                                },
+                            ) {
+                                Text(if (account.canWrite) "Write: on" else "Write: off")
                             }
                             IconButton(onClick = { pendingDelete = account }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Remove account", tint = MaterialTheme.colorScheme.error)
@@ -222,6 +314,34 @@ fun AccountsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            item {
+                OutlinedTextField(
+                    value = writeToken,
+                    onValueChange = { writeToken = it; if (error != null) onClearMessages() },
+                    label = { Text("Write token (optional, enables editing)") },
+                    singleLine = true,
+                    visualTransformation = if (writeTokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        IconButton(onClick = { writeTokenVisible = !writeTokenVisible }) {
+                            Icon(
+                                if (writeTokenVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (writeTokenVisible) "Hide write token" else "Show write token",
+                            )
+                        }
+                    },
+                    supportingText = {
+                        Text(
+                            if (kind == ForgeKind.GITHUB) {
+                                "Opt-in for editing: fine-grained Contents read/write access (or classic repo scope). Leave empty for a read-only account."
+                            } else {
+                                "Opt-in for editing: Gitea token with repository write access. Leave empty for a read-only account."
+                            },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             if (error != null) {
                 item { ErrorBanner(error) }
             }
@@ -230,7 +350,7 @@ fun AccountsScreen(
             }
             item {
                 Button(
-                    onClick = { onAdd(kind, serverUrl, token) },
+                    onClick = { onAdd(kind, serverUrl, token, writeToken.ifBlank { null }) },
                     enabled = !adding && token.isNotBlank() && (kind == ForgeKind.GITHUB || serverUrl.isNotBlank()),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -251,7 +371,9 @@ fun AccountsScreen(
                 Text(
                     "GitHub: create a fine-grained personal access token under Settings → Developer settings, " +
                         "scoped to the repositories you want to read (Contents: read-only; Metadata: read-only is added automatically). " +
-                        "Gitea: create a token under Settings → Applications.",
+                        "Gitea: create a token under Settings → Applications. Editing is opt-in: add a separate write token " +
+                        "either here or later via the account's Write button. Read-only is the default, and commits made " +
+                        "from GiteaHub are attributed to the token owner.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 24.dp),

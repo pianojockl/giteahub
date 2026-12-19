@@ -54,7 +54,9 @@ class OfflineSnapshotWorker(
             runCatching { repositories.prefetchCommits(favoriteId, ref, pages = OFFLINE_HISTORY_PAGES) }
             Result.success(workDataOf(ARG_OFFLINE_FAVORITE_ID to favoriteId))
         } catch (e: CancellationException) {
-            offline.cleanupWorkFiles(favoriteId)
+            // Do not delete shared working files here: a replacement download may already
+            // be using them. Cancellation/removal paths clean up explicitly, and the next
+            // worker run cleans leftovers at start.
             throw e
         } catch (e: Exception) {
             offline.cleanupWorkFiles(favoriteId)

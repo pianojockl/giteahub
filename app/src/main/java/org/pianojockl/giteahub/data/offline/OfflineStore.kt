@@ -108,6 +108,8 @@ class OfflineStore(
 
     suspend fun cancelDownload(favoriteId: Long) = withContext(Dispatchers.IO) {
         WorkManager.getInstance(appContext).cancelUniqueWork(workName(favoriteId))
+        // Clean up before updating the row that enables the download button again.
+        cleanupWorkFiles(favoriteId)
         val existing = dao.get(favoriteId)
         val now = System.currentTimeMillis()
         if (existing != null && existing.status == OfflineStatus.READY && snapshotDir(favoriteId).isDirectory) {
@@ -115,14 +117,14 @@ class OfflineStore(
         } else {
             if (existing != null) dao.delete(favoriteId)
         }
-        cleanupWorkFiles(favoriteId)
     }
 
     suspend fun removeSnapshot(favoriteId: Long) = withContext(Dispatchers.IO) {
         WorkManager.getInstance(appContext).cancelUniqueWork(workName(favoriteId))
-        dao.delete(favoriteId)
-        deleteRecursively(snapshotDir(favoriteId))
+        // Remove files before deleting the row so a new download cannot start while cleanup runs.
         cleanupWorkFiles(favoriteId)
+        deleteRecursively(snapshotDir(favoriteId))
+        dao.delete(favoriteId)
     }
 
     fun cleanupWorkFiles(favoriteId: Long) {

@@ -151,8 +151,8 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = "Roadmap") {
                     Text(
-                        "Planned next: offline copies of favorites, opt-in editing with write tokens, " +
-                            "streaming files larger than 8 MB, and Markdown heading anchors.",
+                        "Planned next: offline copies of favorites and opt-in editing with write tokens. " +
+                            "Large files now stream to downloads/share, and Markdown heading anchors scroll in place.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

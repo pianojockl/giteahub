@@ -169,7 +169,8 @@ fun AddFavoriteScreen(
                     Text(
                         text = if (tab == 0) {
                             "Public repositories work without an account. Pick an account for private repositories, " +
-                                "for higher GitHub rate limits, or for Gitea servers hosted under a sub-path."
+                                "for higher GitHub rate limits, or for Gitea servers hosted under a sub-path. " +
+                                "Public favorites automatically use a matching account for the same server when one exists."
                         } else {
                             "My repositories lists repositories visible to the account: on GitHub those you own, " +
                                 "collaborate on or access through organizations; on Gitea those the account owns. " +

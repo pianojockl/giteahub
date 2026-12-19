@@ -1,6 +1,9 @@
 package org.pianojockl.giteahub.data.forge
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -304,10 +307,12 @@ class ForgeApiTest {
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         assertEquals("/graphql", request.path)
-        val body = request.body.readUtf8()
-        assertTrue(body.contains("object(expression: \"main\")"))
-        assertTrue(body.contains("history(first: 1, path: \"README.md\")"))
-        assertTrue(body.contains("history(first: 1, path: \"docs\")"))
+        val rawBody = request.body.readUtf8()
+        val gqlQuery = ((forgeJson.parseToJsonElement(rawBody) as JsonObject)["query"])
+            ?.jsonPrimitive?.contentOrNull.orEmpty()
+        assertTrue(gqlQuery.contains("object(expression: \"main\")"))
+        assertTrue(gqlQuery.contains("history(first: 1, path: \"README.md\")"))
+        assertTrue(gqlQuery.contains("history(first: 1, path: \"docs\")"))
         assertEquals("Bearer tok", request.getHeader("Authorization"))
 
         // Without a token the batched lookup is not attempted; callers use cached REST lookups.

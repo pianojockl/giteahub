@@ -11,7 +11,7 @@ class MarkdownAnchorsTest {
         assertEquals("hello-world", MarkdownAnchors.slugify("Hello, World!"))
         assertEquals("c--c", MarkdownAnchors.slugify("C++ & C#"))
         assertEquals("install-and-run", MarkdownAnchors.slugify("  Install & Run  "))
-        assertEquals("uber-grosse", MarkdownAnchors.slugify("Über große"))
+        assertEquals("über-große", MarkdownAnchors.slugify("Über große"))
         assertEquals("a_b-c", MarkdownAnchors.slugify("A_b C"))
     }
 

@@ -217,6 +217,15 @@ class RepoViewModel(
         return true
     }
 
+    /** Called after a commit made elsewhere (the editor) so directory, README and History are reloaded. */
+    fun onRepositoryChanged() {
+        dateCache.clear()
+        historyRef = null
+        loadDirectory(_path.value, force = true)
+        loadReadme(force = true)
+        if (_tab.value == 2) loadCommits(reset = true)
+    }
+
     fun refresh() {
         dateCache.clear()
         historyRef = null

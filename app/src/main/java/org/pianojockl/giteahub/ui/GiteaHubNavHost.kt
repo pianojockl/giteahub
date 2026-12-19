@@ -49,6 +49,7 @@ private const val ARG_REF_TOKEN = "refToken"
 private const val ARG_PATH_TOKEN = "pathToken"
 private const val ARG_SHA = "sha"
 private const val FILE_EDITED_SIGNAL = "file_edited"
+private const val REPO_CHANGED_SIGNAL = "repo_changed"
 
 private fun repoRoute(favoriteId: Long): String = "repo/$favoriteId"
 
@@ -257,6 +258,12 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val commitsLoadingMore by viewModel.commitsLoadingMore.collectAsStateWithLifecycle()
             val commitsError by viewModel.commitsError.collectAsStateWithLifecycle()
             val hasMoreCommits by viewModel.hasMoreCommits.collectAsStateWithLifecycle()
+            val repoChanged by entry.savedStateHandle
+                .getStateFlow(REPO_CHANGED_SIGNAL, 0L)
+                .collectAsStateWithLifecycle()
+            LaunchedEffect(repoChanged) {
+                if (repoChanged > 0L) viewModel.onRepositoryChanged()
+            }
 
             RepoScreen(
                 favorite = favorite,
@@ -319,7 +326,13 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 .getStateFlow(FILE_EDITED_SIGNAL, 0L)
                 .collectAsStateWithLifecycle()
             LaunchedEffect(refreshSignal) {
-                if (refreshSignal > 0L) viewModel.load(force = true)
+                if (refreshSignal > 0L) {
+                    viewModel.load(force = true)
+                    navController.previousBackStackEntry?.savedStateHandle?.set(
+                        REPO_CHANGED_SIGNAL,
+                        System.currentTimeMillis(),
+                    )
+                }
             }
 
             FileScreen(

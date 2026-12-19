@@ -199,8 +199,15 @@ class EditViewModel(
                 text = current.text,
                 message = current.commitMessage,
             ).onSuccess { result: EditCommitResult ->
+                // Treat the committed text as the new clean baseline so disposal does not re-save a draft.
+                _state.value = current.copy(
+                    originalText = current.text,
+                    committing = false,
+                    error = null,
+                    remoteChanged = false,
+                    preview = null,
+                )
                 _committed.value = EditCommitted(result.commitSha, current.branch, path)
-                _state.value = current.copy(committing = false, error = null, remoteChanged = false)
             }.onFailure { error ->
                 _state.value = current.copy(committing = false, error = editErrorMessage(error))
             }
@@ -243,12 +250,11 @@ internal fun editErrorMessage(error: Throwable): String {
     if (forgeError == null) return friendlyMessage(error)
     val message = forgeError.message.orEmpty()
     return when {
-        forgeError.statusCode == 409 ->
+        forgeError.statusCode == 409 ||
+            (message.contains("sha", ignoreCase = true) &&
+                (message.contains("match", ignoreCase = true) || forgeError.statusCode == 422)) ->
             "Conflict: the file changed on the server since you loaded it. Nothing was overwritten. " +
                 "Keep or copy your draft, then use Reload latest to continue."
-        forgeError.statusCode == 422 && message.contains("sha", ignoreCase = true) ->
-            "Conflict: the file changed on the server since you loaded it. Nothing was overwritten. " +
-                "Use Reload latest to get the current version."
         forgeError.statusCode == 401 -> "Authentication failed or the write token has expired."
         forgeError.statusCode == 403 ->
             "The write token was refused (HTTP 403). Check that it has write access to this repository and branch."

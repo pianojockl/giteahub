@@ -163,8 +163,9 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = "Roadmap") {
                     Text(
-                        "Planned next: offline copies of favorites and opt-in editing with write tokens. " +
-                            "Large files now stream to downloads/share, and Markdown heading anchors scroll in place.",
+                        "All initial roadmap items are implemented: offline snapshots, cached History, large-file streaming, " +
+                            "Markdown heading anchors and opt-in editing with conflict-safe commits. Possible future work: " +
+                            "jumping to anchors across files, creating/deleting files, and pull requests.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

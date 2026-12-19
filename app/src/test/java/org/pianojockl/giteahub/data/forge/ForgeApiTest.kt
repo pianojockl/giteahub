@@ -173,4 +173,121 @@ class ForgeApiTest {
         assertEquals("/user", server.takeRequest().path)
         assertEquals("/users/me/starred?per_page=50&page=1", server.takeRequest().path)
     }
+
+    @Test
+    fun githubAccountReposRefsCommitsAndCommitDetail() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """[{"owner":{"login":"org"},"name":"project","description":"Mine","html_url":"https://github.com/org/project"}]""",
+            ),
+        )
+        server.enqueue(MockResponse().setBody("""[{"name":"main","commit":{"sha":"branch-sha"}}]"""))
+        server.enqueue(MockResponse().setBody("""[{"name":"v1.0","commit":{"sha":"tag-sha"}}]"""))
+        server.enqueue(
+            MockResponse().setBody(
+                """[{"sha":"c1","html_url":"https://github.com/o/r/commit/c1","commit":{"message":"History item","author":{"name":"Alice","date":"2026-12-17T10:00:00Z"},"committer":{"name":"Alice","date":"2026-12-17T11:00:00Z"}}}]""",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"sha":"abc123","html_url":"https://github.com/o/r/commit/abc123","commit":{"message":"Fix sorting","author":{"name":"Alice","date":"2026-12-17T10:00:00Z"},"committer":{"name":"Alice","date":"2026-12-17T11:00:00Z"}},"files":[{"filename":"README.md","status":"modified","additions":2,"deletions":1,"changes":3,"patch":"@@ -1 +1,2 @@\n-old\n+new"}]}""",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """[{"sha":"last","commit":{"message":"Touch docs","author":{"name":"A","date":"2026-12-16T10:00:00Z"},"committer":{"name":"A","date":"2026-12-16T11:00:00Z"}}}]""",
+            ),
+        )
+
+        val api = GitHubApi(client, "tok", apiBase())
+        val repos = api.listAccountRepos()
+        assertEquals("project", repos.single().repo)
+        val refs = api.listRefs(ref)
+        assertEquals("branch-sha", refs.branches.single().sha)
+        assertEquals("v1.0", refs.tags.single().name)
+        val commits = api.listCommits(ref, "main", page = 2, perPage = 30)
+        assertEquals("c1", commits.single().sha)
+        val detail = api.getCommit(ref, "abc123")
+        assertEquals("Fix sorting", detail.title)
+        assertEquals("README.md", detail.files.single().filename)
+        assertEquals(2, detail.files.single().additions)
+        val touched = api.getPathLastModified(ref, "main", "docs/a b.md")
+        assertEquals(1_797_418_800_000L, touched)
+
+        assertEquals(
+            "/user/repos?affiliation=owner,collaborator,organization_member&per_page=50&page=1",
+            server.takeRequest().path,
+        )
+        assertEquals("/repos/owner/repo/branches?per_page=100&page=1", server.takeRequest().path)
+        assertEquals("/repos/owner/repo/tags?per_page=100&page=1", server.takeRequest().path)
+        assertEquals("/repos/owner/repo/commits?sha=main&per_page=30&page=2", server.takeRequest().path)
+        assertEquals("/repos/owner/repo/commits/abc123", server.takeRequest().path)
+        assertEquals(
+            "/repos/owner/repo/commits?sha=main&path=docs%2Fa%20b.md&per_page=1",
+            server.takeRequest().path,
+        )
+    }
+
+    @Test
+    fun giteaAccountReposRefsCommitsAndCommitDetail() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """[{"owner":{"login":"me"},"name":"notes","description":"Mine","html_url":"https://gitea.test/me/notes"}]""",
+            ),
+        )
+        server.enqueue(MockResponse().setBody("""[{"name":"main","commit":{"id":"branch-sha"}}]"""))
+        server.enqueue(
+            MockResponse().setBody("""[{"name":"v2","id":"tag-id","commit":{"sha":"tag-sha"}}]"""),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """[{"sha":"c2","created":"2026-12-18T13:00:00+01:00","html_url":"https://gitea.test/o/r/commit/c2","commit":{"message":"Gitea history","author":{"name":"Alice","date":"2026-12-18T12:00:00+01:00"}}}]""",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"sha":"def456","created":"2026-12-18T13:00:00+01:00","html_url":"https://gitea.test/o/r/commit/def456","commit":{"message":"Gitea detail","author":{"name":"Alice","date":"2026-12-18T12:00:00+01:00"},"committer":{"name":"Bob","date":"2026-12-18T13:00:00+01:00"}}}""",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """[{"sha":"last","created":"2026-12-16T13:00:00+01:00","commit":{"message":"Touch","author":{"name":"A","date":"2026-12-16T12:00:00+01:00"}}}]""",
+            ),
+        )
+
+        val api = GiteaApi(client, server.url("/").toString().trimEnd('/'), "gitea-token")
+        val giteaRef = ref.copy(kind = ForgeKind.GITEA)
+        val repos = api.listAccountRepos()
+        assertEquals("notes", repos.single().repo)
+        val refs = api.listRefs(giteaRef)
+        assertEquals("branch-sha", refs.branches.single().sha)
+        assertEquals("tag-sha", refs.tags.single().sha)
+        val commits = api.listCommits(giteaRef, "main", page = 1, perPage = 30)
+        assertEquals("Gitea history", commits.single().title)
+        val detail = api.getCommit(giteaRef, "def456")
+        assertEquals("Gitea detail", detail.title)
+        assertEquals("a.txt", detail.files.single().filename)
+        assertEquals(1, detail.files.single().additions)
+        val touched = api.getPathLastModified(giteaRef, "main", "src/file.kt")
+        assertEquals(1_797_418_800_000L, touched)
+
+        assertEquals("/api/v1/user/repos?limit=50&page=1", server.takeRequest().path)
+        assertEquals("/api/v1/repos/owner/repo/branches?limit=50&page=1", server.takeRequest().path)
+        assertEquals("/api/v1/repos/owner/repo/tags?limit=50&page=1", server.takeRequest().path)
+        assertEquals(
+            "/api/v1/repos/owner/repo/commits?sha=main&limit=30&page=1&stat=false&verification=false&files=false",
+            server.takeRequest().path,
+        )
+        assertEquals("/api/v1/repos/owner/repo/git/commits/def456", server.takeRequest().path)
+        assertEquals("/api/v1/repos/owner/repo/git/commits/def456.diff", server.takeRequest().path)
+        assertEquals(
+            "/api/v1/repos/owner/repo/commits?sha=main&path=src%2Ffile.kt&limit=1&stat=false&verification=false&files=false",
+            server.takeRequest().path,
+        )
+    }
 }

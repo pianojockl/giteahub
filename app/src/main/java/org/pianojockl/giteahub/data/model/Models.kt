@@ -34,6 +34,8 @@ data class RepoEntry(
     val isDirectory: Boolean,
     val size: Long?,
     val isSubmodule: Boolean = false,
+    /** Populated by the repository screen after last-commit dates are fetched for sorting. */
+    val lastModifiedAt: Long? = null,
 )
 
 data class FilePayload(
@@ -50,11 +52,47 @@ data class CommitInfo(
     val htmlUrl: String,
 )
 
-data class StarredRepo(
+/** A repository that can be picked when importing from an account (owned, collaborator or starred). */
+data class RepoCandidate(
     val owner: String,
     val repo: String,
     val description: String,
     val htmlUrl: String,
+)
+
+enum class RefKind { BRANCH, TAG }
+
+data class RefInfo(
+    val name: String,
+    val kind: RefKind,
+    val sha: String,
+    val isDefault: Boolean = false,
+)
+
+data class RefSet(
+    val branches: List<RefInfo> = emptyList(),
+    val tags: List<RefInfo> = emptyList(),
+)
+
+data class CommitFile(
+    val filename: String,
+    val previousFilename: String? = null,
+    val status: String,
+    val additions: Int,
+    val deletions: Int,
+    val changes: Int,
+    val patch: String?,
+    val binary: Boolean = false,
+)
+
+data class CommitDetail(
+    val sha: String,
+    val title: String,
+    val message: String,
+    val authorName: String,
+    val date: Long,
+    val htmlUrl: String,
+    val files: List<CommitFile>,
 )
 
 /** Account details that are safe to show in the UI (no token). */

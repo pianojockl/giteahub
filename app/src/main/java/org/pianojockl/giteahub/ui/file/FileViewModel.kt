@@ -31,6 +31,7 @@ sealed interface FileUiState {
 class FileViewModel(
     private val repositories: RepositoryStore,
     private val favoriteId: Long,
+    private val ref: String,
     private val path: String,
 ) : ViewModel() {
 
@@ -45,7 +46,7 @@ class FileViewModel(
         _state.value = FileUiState.Loading
         viewModelScope.launch {
             val result = runCatching {
-                val payload = repositories.readFile(favoriteId, path)
+                val payload = repositories.readFile(favoriteId, path, ref)
                 withContext(Dispatchers.Default) { classify(payload.path, payload.bytes) }
             }
             _state.value = result.getOrElse { FileUiState.Error(friendlyMessage(it)) }

@@ -4,8 +4,10 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.pianojockl.giteahub.data.model.FileSortField
+import org.pianojockl.giteahub.data.model.SortDirection
 
-/** Small preference store for appearance settings. */
+/** Small preference store for appearance and file-list sorting settings. */
 class SettingsRepository(context: Context) {
 
     private val prefs = context.getSharedPreferences("giteahub_settings", Context.MODE_PRIVATE)
@@ -15,6 +17,16 @@ class SettingsRepository(context: Context) {
 
     private val _accent = MutableStateFlow(AppAccent.fromStorage(prefs.getString(KEY_ACCENT, null)))
     val accent: StateFlow<AppAccent> = _accent.asStateFlow()
+
+    private val _fileSortField = MutableStateFlow(
+        FileSortField.fromStorage(prefs.getString(KEY_SORT_FIELD, null)),
+    )
+    val fileSortField: StateFlow<FileSortField> = _fileSortField.asStateFlow()
+
+    private val _sortDirection = MutableStateFlow(
+        SortDirection.fromStorage(prefs.getString(KEY_SORT_DIRECTION, null)),
+    )
+    val sortDirection: StateFlow<SortDirection> = _sortDirection.asStateFlow()
 
     fun setThemeMode(mode: AppThemeMode) {
         prefs.edit().putString(KEY_THEME, mode.name).apply()
@@ -26,8 +38,20 @@ class SettingsRepository(context: Context) {
         _accent.value = accent
     }
 
+    fun setFileSortField(field: FileSortField) {
+        prefs.edit().putString(KEY_SORT_FIELD, field.name).apply()
+        _fileSortField.value = field
+    }
+
+    fun setSortDirection(direction: SortDirection) {
+        prefs.edit().putString(KEY_SORT_DIRECTION, direction.name).apply()
+        _sortDirection.value = direction
+    }
+
     private companion object {
         const val KEY_THEME = "theme_mode"
         const val KEY_ACCENT = "accent"
+        const val KEY_SORT_FIELD = "file_sort_field"
+        const val KEY_SORT_DIRECTION = "file_sort_direction"
     }
 }

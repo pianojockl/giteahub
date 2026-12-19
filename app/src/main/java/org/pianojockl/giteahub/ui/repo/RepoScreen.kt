@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,27 +23,40 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -49,9 +64,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.pianojockl.giteahub.data.FileTypes
+import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.FilePayload
+import org.pianojockl.giteahub.data.model.FileSortField
+import org.pianojockl.giteahub.data.model.RefKind
+import org.pianojockl.giteahub.data.model.RefSet
 import org.pianojockl.giteahub.data.model.RepoEntry
+import org.pianojockl.giteahub.data.model.SortDirection
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.ForgeBadge
@@ -62,22 +82,58 @@ import org.pianojockl.giteahub.ui.relativeTime
 @Composable
 fun RepoScreen(
     favorite: Favorite?,
+    ref: String,
     path: String,
     entries: List<RepoEntry>,
     loading: Boolean,
     error: String?,
-    tab: Int,
+    datesLoading: Boolean,
+    datesError: String?,
+    sortField: FileSortField,
+    sortDirection: SortDirection,
     readme: ReadmeState,
+    tab: Int,
+    refs: RefSet?,
+    refsLoading: Boolean,
+    refsError: String?,
+    commits: List<CommitInfo>,
+    commitsLoading: Boolean,
+    commitsLoadingMore: Boolean,
+    commitsError: String?,
+    hasMoreCommits: Boolean,
     loadImage: suspend (String) -> FilePayload,
     onLoadDirectory: (String) -> Unit,
     onSelectTab: (Int) -> Unit,
     onOpenFile: (String) -> Unit,
+    onOpenCommit: (String) -> Unit,
     onGoUp: () -> Unit,
     onRefresh: () -> Unit,
     onBack: () -> Unit,
+    onSortFieldChange: (FileSortField) -> Unit,
+    onSortDirectionChange: (SortDirection) -> Unit,
+    onLoadRefs: () -> Unit,
+    onSelectRef: (String) -> Unit,
+    onLoadMoreCommits: () -> Unit,
+    onRetryCommits: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showRefPicker by remember { mutableStateOf(false) }
     BackHandler(enabled = tab == 0 && path.isNotBlank()) { onGoUp() }
+
+    if (showRefPicker) {
+        RefPickerDialog(
+            currentRef = ref,
+            refs = refs,
+            loading = refsLoading,
+            error = refsError,
+            onRetry = onLoadRefs,
+            onSelect = { name ->
+                showRefPicker = false
+                onSelectRef(name)
+            },
+            onDismiss = { showRefPicker = false },
+        )
+    }
 
     Scaffold(
         modifier = modifier,
@@ -94,7 +150,7 @@ fun RepoScreen(
                         )
                         if (favorite != null) {
                             Text(
-                                text = "${favorite.kind.label} · ${favorite.defaultBranch}",
+                                text = favorite.kind.label,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -122,7 +178,11 @@ fun RepoScreen(
         },
     ) { padding ->
         if (favorite == null) {
-            LoadingBox(modifier = Modifier.padding(padding))
+            if (error != null) {
+                Box(Modifier.padding(padding).padding(16.dp)) { ErrorBanner(error) }
+            } else {
+                LoadingBox(modifier = Modifier.padding(padding))
+            }
             return@Scaffold
         }
         LazyColumn(
@@ -131,7 +191,14 @@ fun RepoScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "header") {
-                RepoHeader(favorite)
+                RepoHeader(
+                    favorite = favorite,
+                    ref = ref,
+                    onChooseRef = {
+                        onLoadRefs()
+                        showRefPicker = true
+                    },
+                )
             }
             item(key = "tabs") {
                 Row(
@@ -149,9 +216,24 @@ fun RepoScreen(
                         onClick = { onSelectTab(1) },
                         label = { Text("README") },
                     )
+                    FilterChip(
+                        selected = tab == 2,
+                        onClick = { onSelectTab(2) },
+                        label = { Text("History") },
+                    )
                 }
             }
             if (tab == 0) {
+                item(key = "sort") {
+                    SortControls(
+                        field = sortField,
+                        direction = sortDirection,
+                        datesLoading = datesLoading,
+                        datesError = datesError,
+                        onFieldChange = onSortFieldChange,
+                        onDirectionChange = onSortDirectionChange,
+                    )
+                }
                 if (path.isNotBlank()) {
                     item(key = "breadcrumb") {
                         Breadcrumbs(favorite, path, onLoadDirectory)
@@ -173,19 +255,22 @@ fun RepoScreen(
                     item(key = "empty") {
                         EmptyState(
                             title = if (path.isBlank()) "This repository is empty" else "This directory is empty",
-                            body = "There are no files to show here.",
+                            body = "There are no files to show at this revision.",
                         )
                     }
                 }
                 items(entries, key = { it.path }) { entry ->
                     EntryRow(
                         entry = entry,
+                        sortField = sortField,
+                        datesLoading = datesLoading,
+                        modifiedAt = if (sortField == FileSortField.LAST_MODIFIED) entry.lastModifiedAt else null,
                         onClick = {
                             if (entry.isDirectory) onLoadDirectory(entry.path) else onOpenFile(entry.path)
                         },
                     )
                 }
-            } else {
+            } else if (tab == 1) {
                 item(key = "readme") {
                     ReadmePane(
                         readme = readme,
@@ -194,13 +279,78 @@ fun RepoScreen(
                         onRetry = onRefresh,
                     )
                 }
+            } else {
+                if (commitsLoading) {
+                    item(key = "commits-loading") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text("Loading commits on $ref…")
+                        }
+                    }
+                }
+                if (commitsError != null && commits.isEmpty()) {
+                    item(key = "commits-error") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ErrorBanner(commitsError)
+                            TextButton(onClick = onRetryCommits) { Text("Try again") }
+                        }
+                    }
+                } else if (!commitsLoading && commits.isEmpty() && commitsError == null) {
+                    item(key = "commits-empty") {
+                        EmptyState(
+                            title = "No commits found",
+                            body = "This revision has no commit history that the account can read.",
+                        )
+                    }
+                }
+                items(commits, key = { it.sha }) { commit ->
+                    CommitRow(commit = commit, onClick = { onOpenCommit(commit.sha) })
+                }
+                if (commitsError != null && commits.isNotEmpty()) {
+                    item(key = "commits-more-error") {
+                        Text(
+                            commitsError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                if (commitsLoadingMore) {
+                    item(key = "commits-loading-more") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Loading more commits…")
+                        }
+                    }
+                } else if (hasMoreCommits) {
+                    item(key = "commits-more") {
+                        TextButton(
+                            onClick = onLoadMoreCommits,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Load more commits") }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RepoHeader(favorite: Favorite) {
+private fun RepoHeader(
+    favorite: Favorite,
+    ref: String,
+    onChooseRef: () -> Unit,
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
@@ -244,7 +394,7 @@ private fun RepoHeader(favorite: Favorite) {
                         append(" · ")
                         append(favorite.lastCommitAuthor)
                     }
-                    append(" · branch ")
+                    append(" · default branch ")
                     append(favorite.defaultBranch)
                 },
                 style = MaterialTheme.typography.labelSmall,
@@ -256,6 +406,283 @@ private fun RepoHeader(favorite: Favorite) {
                     text = "Refresh failed: ${favorite.lastError}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Spacer(Modifier.height(9.dp))
+            OutlinedButton(
+                onClick = onChooseRef,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+            ) {
+                Icon(Icons.Filled.CallSplit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Revision: ${ref.ifBlank { favorite.defaultBranch }}",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = "Choose branch or tag")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SortControls(
+    field: FileSortField,
+    direction: SortDirection,
+    datesLoading: Boolean,
+    datesError: String?,
+    onFieldChange: (FileSortField) -> Unit,
+    onDirectionChange: (SortDirection) -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                TextButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Sort,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Sort: ${field.label} · ${direction.label}")
+                    Icon(
+                        Icons.Filled.ArrowDropDown,
+                        contentDescription = "Change file sorting",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    Text(
+                        "Sort by",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                    FileSortField.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            leadingIcon = {
+                                if (field == option) {
+                                    Icon(Icons.Filled.Check, contentDescription = "Selected", modifier = Modifier.size(18.dp))
+                                } else {
+                                    Spacer(Modifier.size(18.dp))
+                                }
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onFieldChange(option)
+                            },
+                        )
+                    }
+                    HorizontalDivider()
+                    Text(
+                        "Order",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                    SortDirection.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            leadingIcon = {
+                                if (direction == option) {
+                                    Icon(Icons.Filled.Check, contentDescription = "Selected", modifier = Modifier.size(18.dp))
+                                } else {
+                                    Spacer(Modifier.size(18.dp))
+                                }
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onDirectionChange(option)
+                            },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "Folders first",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (datesLoading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+            Text(
+                "Loading last-modified dates for this directory…",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        if (datesError != null) {
+            Text(
+                text = datesError,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RefPickerDialog(
+    currentRef: String,
+    refs: RefSet?,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var kind by remember(refs) {
+        mutableStateOf(
+            if (refs != null && refs.tags.any { it.name == currentRef } && refs.branches.none { it.name == currentRef }) {
+                RefKind.TAG
+            } else {
+                RefKind.BRANCH
+            },
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Branch or tag") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (refs != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = kind == RefKind.BRANCH,
+                            onClick = { kind = RefKind.BRANCH },
+                            label = { Text("Branches (${refs.branches.size})") },
+                        )
+                        FilterChip(
+                            selected = kind == RefKind.TAG,
+                            onClick = { kind = RefKind.TAG },
+                            label = { Text("Tags (${refs.tags.size})") },
+                        )
+                    }
+                }
+                if (loading && refs == null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Loading branches and tags…")
+                    }
+                }
+                if (error != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ErrorBanner(error)
+                        TextButton(onClick = onRetry) { Text("Try again") }
+                    }
+                }
+                if (refs != null) {
+                    val choices = if (kind == RefKind.BRANCH) refs.branches else refs.tags
+                    if (choices.isEmpty()) {
+                        Text(
+                            if (kind == RefKind.BRANCH) "This repository has no branches." else "This repository has no tags.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            items(choices, key = { it.name }) { info ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSelect(info.name) }
+                                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = info.name,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (info.name == currentRef) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (info.isDefault || info.sha.isNotBlank()) {
+                                            Text(
+                                                text = buildString {
+                                                    if (info.isDefault) append("default branch")
+                                                    if (info.isDefault && info.sha.isNotBlank()) append(" · ")
+                                                    if (info.sha.isNotBlank()) append(info.sha.take(7))
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    if (info.name == currentRef) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = "Selected revision",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun CommitRow(commit: CommitInfo, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+            Text(
+                text = commit.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = buildString {
+                        if (commit.authorName.isNotBlank()) append(commit.authorName)
+                        if (commit.authorName.isNotBlank()) append(" · ")
+                        append(relativeTime(commit.date.takeIf { it > 0 }))
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = commit.sha.take(8),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
@@ -289,7 +716,13 @@ private fun Breadcrumbs(
 }
 
 @Composable
-private fun EntryRow(entry: RepoEntry, onClick: () -> Unit) {
+private fun EntryRow(
+    entry: RepoEntry,
+    sortField: FileSortField,
+    datesLoading: Boolean,
+    modifiedAt: Long?,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -320,7 +753,18 @@ private fun EntryRow(entry: RepoEntry, onClick: () -> Unit) {
                 )
             }
         }
-        if (!entry.isDirectory && entry.size != null) {
+        if (sortField == FileSortField.LAST_MODIFIED) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = when {
+                    modifiedAt != null -> relativeTime(modifiedAt)
+                    datesLoading -> "…"
+                    else -> "—"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (!entry.isDirectory && entry.size != null) {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = FileTypes.formatSize(entry.size),
@@ -363,7 +807,7 @@ private fun ReadmePane(
         }
         readme.content == null -> EmptyState(
             title = "No README found",
-            body = "This repository has no README at its root, or it could not be read.",
+            body = "This repository has no README at its root for the selected revision, or it could not be read.",
         )
         else -> Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
             MarkdownView(

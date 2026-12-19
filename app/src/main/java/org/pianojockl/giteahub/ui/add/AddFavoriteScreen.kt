@@ -51,7 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.pianojockl.giteahub.data.model.Account
-import org.pianojockl.giteahub.data.model.StarredRepo
+import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.InfoBanner
 
@@ -61,17 +61,17 @@ fun AddFavoriteScreen(
     adding: Boolean,
     error: String?,
     added: Boolean,
-    stars: List<StarredRepo>,
-    starsLoading: Boolean,
-    starsError: String?,
-    addedStars: Set<String>,
-    starBusy: String?,
-    starMessage: String?,
+    candidates: List<RepoCandidate>,
+    candidatesLoading: Boolean,
+    candidatesError: String?,
+    addedCandidates: Set<String>,
+    candidateBusy: String?,
+    candidateMessage: String?,
     onAddUrl: (String, Long?) -> Unit,
-    onLoadStars: (Long) -> Unit,
-    onAddStar: (StarredRepo, Long) -> Unit,
+    onLoadCandidates: (Long, AccountListSource) -> Unit,
+    onAddCandidate: (RepoCandidate, Long) -> Unit,
     onClearError: () -> Unit,
-    onClearStarMessage: () -> Unit,
+    onClearCandidateMessage: () -> Unit,
     onAdded: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -79,7 +79,8 @@ fun AddFavoriteScreen(
     var tab by remember { mutableIntStateOf(0) }
     var accountId by remember { mutableStateOf<Long?>(null) }
     var url by remember { mutableStateOf("") }
-    var loadedFor by remember { mutableStateOf<Long?>(null) }
+    var listSource by remember { mutableStateOf(AccountListSource.ACCOUNT) }
+    var loadedKey by remember { mutableStateOf<Pair<Long, AccountListSource>?>(null) }
 
     LaunchedEffect(added) { if (added) onAdded() }
     LaunchedEffect(tab, accounts) {
@@ -87,11 +88,14 @@ fun AddFavoriteScreen(
             accountId = accounts.first().id
         }
     }
-    LaunchedEffect(tab, accountId) {
+    LaunchedEffect(tab, accountId, listSource) {
         val id = accountId
-        if (tab == 1 && id != null && loadedFor != id) {
-            loadedFor = id
-            onLoadStars(id)
+        if (tab == 1 && id != null) {
+            val key = id to listSource
+            if (loadedKey != key) {
+                loadedKey = key
+                onLoadCandidates(id, listSource)
+            }
         }
     }
 
@@ -126,8 +130,8 @@ fun AddFavoriteScreen(
                     )
                     FilterChip(
                         selected = tab == 1,
-                        onClick = { tab = 1; onClearStarMessage() },
-                        label = { Text("Import stars") },
+                        onClick = { tab = 1; onClearCandidateMessage() },
+                        label = { Text("From account") },
                     )
                 }
             }
@@ -135,7 +139,7 @@ fun AddFavoriteScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = if (tab == 0) "Which account should be used?" else "Account whose stars to import",
+                        text = if (tab == 0) "Which account should be used?" else "Account to browse",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -153,14 +157,23 @@ fun AddFavoriteScreen(
                         accounts.forEach { account ->
                             FilterChip(
                                 selected = accountId == account.id,
-                                onClick = { accountId = account.id; onClearError() },
+                                onClick = {
+                                    accountId = account.id
+                                    onClearError()
+                                    onClearCandidateMessage()
+                                },
                                 label = { Text("@${account.username} · ${account.kind.label}") },
                             )
                         }
                     }
                     Text(
-                        text = "Public repositories work without an account. Pick an account for private repositories, " +
-                            "for higher GitHub rate limits, or for Gitea servers hosted under a sub-path.",
+                        text = if (tab == 0) {
+                            "Public repositories work without an account. Pick an account for private repositories, " +
+                                "for higher GitHub rate limits, or for Gitea servers hosted under a sub-path."
+                        } else {
+                            "My repositories lists repositories the account owns, can collaborate on, or can access " +
+                                "in organizations. Starred lists repositories the account has starred."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -218,54 +231,83 @@ fun AddFavoriteScreen(
                 if (accounts.isEmpty()) {
                     item {
                         InfoBanner(
-                            "Add an account first (GitHub or Gitea token) to import repositories you have starred. " +
+                            "Add an account first (GitHub or Gitea token) to browse its repositories and stars. " +
                                 "Tokens are stored encrypted on this device.",
                         )
                     }
                 } else {
                     item {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AccountListSource.entries.forEach { source ->
+                                FilterChip(
+                                    selected = listSource == source,
+                                    onClick = {
+                                        listSource = source
+                                        onClearCandidateMessage()
+                                    },
+                                    label = { Text(source.label) },
+                                )
+                            }
+                        }
+                    }
+                    item {
                         InfoBanner(
-                            "Importing stars is one-way: pick the repositories you want, and they become local favorites. " +
-                                "If GitHub rejects the star list, the app falls back to the stars visible to the token.",
+                            "Import is one-way: pick the repositories you want and they become local favorites. " +
+                                "Star import falls back to the stars visible to your GitHub token if /user/starred is not permitted.",
                         )
                     }
-                    if (starsError != null) {
+                    if (candidatesError != null) {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ErrorBanner(starsError)
+                                ErrorBanner(candidatesError)
                                 accountId?.let { id ->
-                                    TextButton(onClick = { onLoadStars(id) }) { Text("Try again") }
+                                    TextButton(onClick = { onLoadCandidates(id, listSource) }) { Text("Try again") }
                                 }
                             }
                         }
                     }
-                    starMessage?.let { message ->
+                    candidateMessage?.let { message ->
                         item { InfoBanner(message) }
                     }
-                    if (starsLoading) {
+                    if (candidatesLoading) {
                         item {
                             Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
                                     Spacer(Modifier.width(12.dp))
-                                    Text("Loading starred repositories…")
+                                    Text(
+                                        if (listSource == AccountListSource.ACCOUNT) {
+                                            "Loading repositories…"
+                                        } else {
+                                            "Loading starred repositories…"
+                                        },
+                                    )
                                 }
                             }
                         }
-                    } else if (!starsError.isNullOrBlank() && stars.isEmpty()) {
+                    } else if (!candidatesError.isNullOrBlank() && candidates.isEmpty()) {
                         // Error banner above is enough.
-                    } else if (stars.isEmpty()) {
+                    } else if (candidates.isEmpty()) {
                         item {
-                            InfoBanner("No starred repositories were found for this account.")
+                            InfoBanner(
+                                if (listSource == AccountListSource.ACCOUNT) {
+                                    "No repositories were found for this account."
+                                } else {
+                                    "No starred repositories were found for this account."
+                                },
+                            )
                         }
                     } else {
-                        items(stars, key = { "${it.owner.lowercase()}/${it.repo.lowercase()}" }) { star ->
-                            StarredRow(
-                                star = star,
-                                added = AddFavoriteViewModel.starKey(star) in addedStars,
-                                busy = starBusy == AddFavoriteViewModel.starKey(star),
-                                enabled = accountId != null && starBusy == null,
-                                onAdd = { accountId?.let { onAddStar(star, it) } },
+                        items(candidates, key = { "${it.owner.lowercase()}/${it.repo.lowercase()}" }) { candidate ->
+                            CandidateRow(
+                                candidate = candidate,
+                                added = AddFavoriteViewModel.candidateKey(candidate) in addedCandidates,
+                                busy = candidateBusy == AddFavoriteViewModel.candidateKey(candidate),
+                                enabled = accountId != null && candidateBusy == null,
+                                onAdd = { accountId?.let { onAddCandidate(candidate, it) } },
                             )
                         }
                     }
@@ -276,8 +318,8 @@ fun AddFavoriteScreen(
 }
 
 @Composable
-private fun StarredRow(
-    star: StarredRepo,
+private fun CandidateRow(
+    candidate: RepoCandidate,
     added: Boolean,
     busy: Boolean,
     enabled: Boolean,
@@ -293,23 +335,23 @@ private fun StarredRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = star.owner,
+                    text = candidate.owner,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = star.repo,
+                    text = candidate.repo,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (star.description.isNotBlank()) {
+                if (candidate.description.isNotBlank()) {
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        text = star.description,
+                        text = candidate.description,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,

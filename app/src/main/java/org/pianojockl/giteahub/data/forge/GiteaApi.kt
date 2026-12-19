@@ -2,12 +2,16 @@ package org.pianojockl.giteahub.data.forge
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.FilePayload
+import org.pianojockl.giteahub.data.model.RefInfo
+import org.pianojockl.giteahub.data.model.RefKind
+import org.pianojockl.giteahub.data.model.RefSet
+import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.RepoInfo
 import org.pianojockl.giteahub.data.model.RepoRef
-import org.pianojockl.giteahub.data.model.StarredRepo
 import okhttp3.OkHttpClient
 
 internal class GiteaApi(
@@ -60,9 +64,23 @@ internal class GiteaApi(
         return parseCommitElement(first)
     }
 
-    override suspend fun listDirectory(ref: RepoRef, branch: String, path: String): List<RepoEntry> {
+    override suspend fun getPathLastModified(ref: RepoRef, refName: String, path: String): Long? {
+        val element = try {
+            http.getJson(
+                "${repoUrl(ref)}/commits?sha=${enc(refName)}&path=${enc(path)}&limit=1" +
+                    "&stat=false&verification=false&files=false",
+            )
+        } catch (e: ForgeException) {
+            if (e.statusCode == 409) return null
+            throw e
+        }
+        val first = (element as? JsonArray)?.firstOrNull() ?: return null
+        return parseCommitElement(first)?.date
+    }
+
+    override suspend fun listDirectory(ref: RepoRef, refName: String, path: String): List<RepoEntry> {
         val pathPart = if (path.isBlank()) "" else "/${encPath(path)}"
-        val element = http.getJson("${repoUrl(ref)}/contents$pathPart?ref=${enc(branch)}")
+        val element = http.getJson("${repoUrl(ref)}/contents$pathPart?ref=${enc(refName)}")
         val array = element as? JsonArray ?: return emptyList()
         return array.mapNotNull { entry ->
             val obj = entry as? JsonObject ?: return@mapNotNull null
@@ -78,24 +96,89 @@ internal class GiteaApi(
         }
     }
 
-    override suspend fun getFileBytes(ref: RepoRef, branch: String, path: String): FilePayload {
+    override suspend fun getFileBytes(ref: RepoRef, refName: String, path: String): FilePayload {
         val result = http.getBytes(
-            "${repoUrl(ref)}/raw/${encPath(path)}?ref=${enc(branch)}",
+            "${repoUrl(ref)}/raw/${encPath(path)}?ref=${enc(refName)}",
             "*/*",
         )
         return FilePayload(path = path, bytes = result.bytes, contentType = result.contentType)
     }
 
-    override suspend fun listStarred(): List<StarredRepo> {
-        val result = mutableListOf<StarredRepo>()
-        for (page in 1..ForgeLimits.STAR_MAX_PAGES) {
-            val element = http.getJson(
-                "$api/user/starred?limit=${ForgeLimits.STAR_PAGE_SIZE}&page=$page",
-            )
+    override suspend fun listStarred(): List<RepoCandidate> =
+        candidatePages("$api/user/starred?limit=${ForgeLimits.REPO_PAGE_SIZE}")
+
+    override suspend fun listAccountRepos(): List<RepoCandidate> =
+        candidatePages("$api/user/repos?limit=${ForgeLimits.REPO_PAGE_SIZE}")
+
+    private suspend fun candidatePages(base: String): List<RepoCandidate> {
+        val result = mutableListOf<RepoCandidate>()
+        for (page in 1..ForgeLimits.REPO_MAX_PAGES) {
+            val separator = if ('?' in base) '&' else '?'
+            val element = http.getJson("$base${separator}page=$page")
             val array = element as? JsonArray ?: break
             array.mapNotNullTo(result) { parseRepoSummary(it) }
-            if (array.size < ForgeLimits.STAR_PAGE_SIZE) break
+            if (array.size < ForgeLimits.REPO_PAGE_SIZE) break
         }
         return result
+    }
+
+    override suspend fun listRefs(ref: RepoRef): RefSet {
+        val branches = mutableListOf<RefInfo>()
+        for (page in 1..ForgeLimits.REF_MAX_PAGES) {
+            val array = http.getJson(
+                "${repoUrl(ref)}/branches?limit=${ForgeLimits.REF_PAGE_SIZE}&page=$page",
+            ) as? JsonArray ?: break
+            array.mapNotNullTo(branches) { element ->
+                val obj = element as? JsonObject ?: return@mapNotNullTo null
+                val name = obj.str("name") ?: return@mapNotNullTo null
+                // Gitea's branch commit is a payload commit with "id"; tags use "sha".
+                val commit = obj.obj("commit")
+                val sha = commit?.str("sha") ?: commit?.str("id").orEmpty()
+                RefInfo(name, RefKind.BRANCH, sha)
+            }
+            if (array.size < ForgeLimits.REF_PAGE_SIZE) break
+        }
+        val tags = mutableListOf<RefInfo>()
+        for (page in 1..ForgeLimits.REF_MAX_PAGES) {
+            val array = http.getJson(
+                "${repoUrl(ref)}/tags?limit=${ForgeLimits.REF_PAGE_SIZE}&page=$page",
+            ) as? JsonArray ?: break
+            array.mapNotNullTo(tags) { element ->
+                val obj = element as? JsonObject ?: return@mapNotNullTo null
+                val name = obj.str("name") ?: return@mapNotNullTo null
+                val commit = obj.obj("commit")
+                val sha = commit?.str("sha") ?: commit?.str("id") ?: obj.str("id").orEmpty()
+                RefInfo(name, RefKind.TAG, sha)
+            }
+            if (array.size < ForgeLimits.REF_PAGE_SIZE) break
+        }
+        return RefSet(branches, tags)
+    }
+
+    override suspend fun listCommits(
+        ref: RepoRef,
+        refName: String,
+        page: Int,
+        perPage: Int,
+    ): List<CommitInfo> {
+        val element = try {
+            http.getJson(
+                "${repoUrl(ref)}/commits?sha=${enc(refName)}&limit=$perPage&page=$page" +
+                    "&stat=false&verification=false&files=false",
+            )
+        } catch (e: ForgeException) {
+            if (e.statusCode == 409) return emptyList()
+            throw e
+        }
+        val array = element as? JsonArray ?: return emptyList()
+        return array.mapNotNull { parseCommitElement(it) }
+    }
+
+    override suspend fun getCommit(ref: RepoRef, sha: String): CommitDetail {
+        val obj = http.getJson("${repoUrl(ref)}/git/commits/${enc(sha)}").asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected commit response from the Gitea server.")
+        val diffText = http.getText("${repoUrl(ref)}/git/commits/${enc(sha)}.diff", "text/plain")
+        return parseGiteaCommit(obj, diffText)
+            ?: throw ForgeException(null, "The Gitea server did not return commit details.")
     }
 }

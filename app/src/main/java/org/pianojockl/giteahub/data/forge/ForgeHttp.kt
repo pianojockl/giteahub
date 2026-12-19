@@ -15,7 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.pianojockl.giteahub.data.model.CommitInfo
-import org.pianojockl.giteahub.data.model.StarredRepo
+import org.pianojockl.giteahub.data.model.RepoCandidate
 import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
@@ -166,11 +166,11 @@ internal fun parseCommitElement(element: JsonElement): CommitInfo? {
     )
 }
 
-internal fun parseRepoSummary(element: JsonElement): StarredRepo? {
+internal fun parseRepoSummary(element: JsonElement): RepoCandidate? {
     val obj = element as? JsonObject ?: return null
     val owner = obj.obj("owner")?.str("login") ?: obj.obj("owner")?.str("username") ?: return null
     val name = obj.str("name") ?: return null
-    return StarredRepo(
+    return RepoCandidate(
         owner = owner,
         repo = name,
         description = obj.str("description").orEmpty(),

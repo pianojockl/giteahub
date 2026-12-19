@@ -68,6 +68,7 @@ import java.io.File
 
 @Composable
 fun FileScreen(
+    ref: String,
     path: String,
     state: FileUiState,
     loadFile: suspend (String) -> FilePayload,
@@ -118,7 +119,7 @@ fun FileScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            path,
+                            "$ref · $path",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

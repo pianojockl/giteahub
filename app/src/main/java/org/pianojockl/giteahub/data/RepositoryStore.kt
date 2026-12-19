@@ -15,14 +15,24 @@ import org.pianojockl.giteahub.data.db.GiteaHubDatabase
 import org.pianojockl.giteahub.data.forge.ForgeApi
 import org.pianojockl.giteahub.data.forge.ForgeApiFactory
 import org.pianojockl.giteahub.data.forge.ForgeException
-import org.pianojockl.giteahub.data.model.Account
+import org.pianojockl.giteahub.data.forge.ForgeLimits
+import org.pianojockl.giteahub.data.model.CommitDetail
+import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.ForgeKind
+import org.pianojockl.giteahub.data.model.RefInfo
+import org.pianojockl.giteahub.data.model.RefKind
+import org.pianojockl.giteahub.data.model.RefSet
+import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.RepoRef
-import org.pianojockl.giteahub.data.model.StarredRepo
 import org.pianojockl.giteahub.data.settings.CredentialCipher
 import java.util.Locale
+
+data class EntryDatesResult(
+    val dates: Map<String, Long>,
+    val error: String?,
+)
 
 /** Local favorites and every read operation against the forges. */
 class RepositoryStore(
@@ -150,53 +160,129 @@ class RepositoryStore(
         }
     }
 
-    suspend fun listDirectory(favoriteId: Long, path: String): List<RepoEntry> =
+    suspend fun listDirectory(favoriteId: Long, path: String, refName: String): List<RepoEntry> =
         withContext(Dispatchers.IO) {
             val favorite = favoriteDao.getById(favoriteId)
                 ?: throw ForgeException(null, "This favorite no longer exists.")
             val api = apiFor(favorite)
-            api.listDirectory(favorite.toRef(), favorite.defaultBranch, path)
-                .sortedWith(
-                    compareBy<RepoEntry> { !it.isDirectory }
-                        .thenBy { it.name.lowercase(Locale.ROOT) },
-                )
+            api.listDirectory(favorite.toRef(), refName, path)
         }
 
-    suspend fun readFile(favoriteId: Long, path: String) =
+    suspend fun readFile(favoriteId: Long, path: String, refName: String) =
         withContext(Dispatchers.IO) {
             val favorite = favoriteDao.getById(favoriteId)
                 ?: throw ForgeException(null, "This favorite no longer exists.")
             val api = apiFor(favorite)
-            api.getFileBytes(favorite.toRef(), favorite.defaultBranch, path)
+            api.getFileBytes(favorite.toRef(), refName, path)
         }
 
     /** Returns the root README, preferring Markdown-named files. */
-    suspend fun findReadme(favoriteId: Long): Pair<String, ByteArray>? =
+    suspend fun findReadme(favoriteId: Long, refName: String): Pair<String, ByteArray>? =
         withContext(Dispatchers.IO) {
             val favorite = favoriteDao.getById(favoriteId) ?: return@withContext null
             val api = apiFor(favorite)
-            val entries = api.listDirectory(favorite.toRef(), favorite.defaultBranch, "")
+            val entries = api.listDirectory(favorite.toRef(), refName, "")
             val candidates = listOf("readme.md", "readme.markdown", "readme", "readme.txt", "readme.mdown")
             val match = candidates.firstNotNullOfOrNull { name ->
                 entries.firstOrNull { !it.isDirectory && it.name.lowercase(Locale.ROOT) == name }
             } ?: return@withContext null
-            val payload = api.getFileBytes(favorite.toRef(), favorite.defaultBranch, match.path)
+            val payload = api.getFileBytes(favorite.toRef(), refName, match.path)
             match.name to payload.bytes
         }
 
-    suspend fun importStars(accountId: Long): Result<List<StarredRepo>> =
+    suspend fun listRefs(favoriteId: Long): RefSet = withContext(Dispatchers.IO) {
+        val favorite = favoriteDao.getById(favoriteId)
+            ?: throw ForgeException(null, "This favorite no longer exists.")
+        val refs = apiFor(favorite).listRefs(favorite.toRef())
+        val branches = refs.branches
+            .distinctBy { it.name }
+            .map { it.copy(isDefault = it.name == favorite.defaultBranch) }
+            .sortedWith(
+                compareByDescending<RefInfo> { it.isDefault }
+                    .thenBy { it.name.lowercase(Locale.ROOT) },
+            )
+        val tags = refs.tags.distinctBy { it.name }.sortedBy { it.name.lowercase(Locale.ROOT) }
+        RefSet(branches = branches, tags = tags)
+    }
+
+    suspend fun listCommits(
+        favoriteId: Long,
+        refName: String,
+        page: Int,
+        perPage: Int = ForgeLimits.COMMITS_PER_PAGE,
+    ): List<CommitInfo> = withContext(Dispatchers.IO) {
+        val favorite = favoriteDao.getById(favoriteId)
+            ?: throw ForgeException(null, "This favorite no longer exists.")
+        apiFor(favorite).listCommits(favorite.toRef(), refName, page, perPage)
+    }
+
+    suspend fun getCommitDetail(favoriteId: Long, sha: String): CommitDetail =
         withContext(Dispatchers.IO) {
-            runCatching {
-                val entity = database.accountDao().getById(accountId)
-                    ?: throw IllegalArgumentException("The selected account no longer exists.")
-                val token = runCatching { CredentialCipher.decrypt(entity.encryptedToken) }
-                    .getOrElse { throw IllegalStateException("Could not unlock this account's token.") }
-                val kind = ForgeKind.fromName(entity.kind)
-                val api = apiFactory.create(kind, entity.serverUrl, token)
-                api.listStarred().distinctBy { "${it.owner.lowercase(Locale.ROOT)}/${it.repo.lowercase(Locale.ROOT)}" }
-                    .sortedWith(compareBy({ it.owner.lowercase(Locale.ROOT) }, { it.repo.lowercase(Locale.ROOT) }))
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            apiFor(favorite).getCommit(favorite.toRef(), sha)
+        }
+
+    /** Fetches the last commit date touching each entry; failures leave that entry without a date. */
+    suspend fun entryDates(
+        favoriteId: Long,
+        refName: String,
+        entries: List<RepoEntry>,
+    ): EntryDatesResult = withContext(Dispatchers.IO) {
+        val favorite = favoriteDao.getById(favoriteId)
+            ?: throw ForgeException(null, "This favorite no longer exists.")
+        val api = apiFor(favorite)
+        val ref = favorite.toRef()
+        val semaphore = Semaphore(6)
+        val results = coroutineScope {
+            entries.map { entry ->
+                async {
+                    semaphore.withPermit {
+                        runCatching { api.getPathLastModified(ref, refName, entry.path) }
+                    }
+                }
+            }.awaitAll()
+        }
+        val dates = mutableMapOf<String, Long>()
+        var firstError: Throwable? = null
+        entries.forEachIndexed { index, entry ->
+            val result = results[index]
+            val date = result.getOrNull()
+            if (date != null) dates[entry.path] = date
+            if (result.isFailure && firstError == null) firstError = result.exceptionOrNull()
+        }
+        val error = firstError?.let { failure ->
+            val message = friendlyMessage(failure)
+            if (dates.isEmpty()) {
+                message
+            } else {
+                "Some modification dates could not be loaded: $message"
             }
         }
+        EntryDatesResult(dates, error)
+    }
+
+    suspend fun importStars(accountId: Long): Result<List<RepoCandidate>> =
+        importCandidates(accountId) { api -> api.listStarred() }
+
+    suspend fun importAccountRepos(accountId: Long): Result<List<RepoCandidate>> =
+        importCandidates(accountId) { api -> api.listAccountRepos() }
+
+    private suspend fun importCandidates(
+        accountId: Long,
+        fetch: suspend (ForgeApi) -> List<RepoCandidate>,
+    ): Result<List<RepoCandidate>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val entity = database.accountDao().getById(accountId)
+                ?: throw IllegalArgumentException("The selected account no longer exists.")
+            val token = runCatching { CredentialCipher.decrypt(entity.encryptedToken) }
+                .getOrElse { throw IllegalStateException("Could not unlock this account's token.") }
+            val kind = ForgeKind.fromName(entity.kind)
+            val api = apiFactory.create(kind, entity.serverUrl, token)
+            fetch(api).distinctBy { "${it.owner.lowercase(Locale.ROOT)}/${it.repo.lowercase(Locale.ROOT)}" }
+                .sortedWith(compareBy({ it.owner.lowercase(Locale.ROOT) }, { it.repo.lowercase(Locale.ROOT) }))
+        }
+    }
 
     suspend fun isFavorite(input: String, accountId: Long?): Boolean = withContext(Dispatchers.IO) {
         runCatching {

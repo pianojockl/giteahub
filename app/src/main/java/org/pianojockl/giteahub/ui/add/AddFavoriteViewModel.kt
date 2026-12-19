@@ -12,7 +12,12 @@ import org.pianojockl.giteahub.data.AccountRepository
 import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.Account
-import org.pianojockl.giteahub.data.model.StarredRepo
+import org.pianojockl.giteahub.data.model.RepoCandidate
+
+enum class AccountListSource(val label: String) {
+    ACCOUNT("My repositories"),
+    STARRED("Starred"),
+}
 
 class AddFavoriteViewModel(
     private val repositories: RepositoryStore,
@@ -31,25 +36,25 @@ class AddFavoriteViewModel(
     private val _added = MutableStateFlow(false)
     val added: StateFlow<Boolean> = _added.asStateFlow()
 
-    private val _stars = MutableStateFlow<List<StarredRepo>>(emptyList())
-    val stars: StateFlow<List<StarredRepo>> = _stars.asStateFlow()
+    private val _candidates = MutableStateFlow<List<RepoCandidate>>(emptyList())
+    val candidates: StateFlow<List<RepoCandidate>> = _candidates.asStateFlow()
 
-    private val _starsLoading = MutableStateFlow(false)
-    val starsLoading: StateFlow<Boolean> = _starsLoading.asStateFlow()
+    private val _candidatesLoading = MutableStateFlow(false)
+    val candidatesLoading: StateFlow<Boolean> = _candidatesLoading.asStateFlow()
 
-    private val _starsError = MutableStateFlow<String?>(null)
-    val starsError: StateFlow<String?> = _starsError.asStateFlow()
+    private val _candidatesError = MutableStateFlow<String?>(null)
+    val candidatesError: StateFlow<String?> = _candidatesError.asStateFlow()
 
-    private val _addedStars = MutableStateFlow<Set<String>>(emptySet())
-    val addedStars: StateFlow<Set<String>> = _addedStars.asStateFlow()
+    private val _addedCandidates = MutableStateFlow<Set<String>>(emptySet())
+    val addedCandidates: StateFlow<Set<String>> = _addedCandidates.asStateFlow()
 
-    private val _starBusy = MutableStateFlow<String?>(null)
-    val starBusy: StateFlow<String?> = _starBusy.asStateFlow()
+    private val _candidateBusy = MutableStateFlow<String?>(null)
+    val candidateBusy: StateFlow<String?> = _candidateBusy.asStateFlow()
 
-    private val _starMessage = MutableStateFlow<String?>(null)
-    val starMessage: StateFlow<String?> = _starMessage.asStateFlow()
+    private val _candidateMessage = MutableStateFlow<String?>(null)
+    val candidateMessage: StateFlow<String?> = _candidateMessage.asStateFlow()
 
-    private var starsRequest = 0
+    private var candidatesRequest = 0
 
     fun addFromUrl(url: String, accountId: Long?) {
         if (_adding.value) return
@@ -67,46 +72,49 @@ class AddFavoriteViewModel(
         }
     }
 
-    fun loadStars(accountId: Long) {
-        // Ignore completions from earlier requests if the account changes while loading.
-        val request = ++starsRequest
-        _stars.value = emptyList()
-        _addedStars.value = emptySet()
-        _starsError.value = null
-        _starMessage.value = null
-        _starsLoading.value = true
+    fun loadCandidates(accountId: Long, source: AccountListSource) {
+        // Ignore completions from earlier requests if the account or source changes while loading.
+        val request = ++candidatesRequest
+        _candidates.value = emptyList()
+        _addedCandidates.value = emptySet()
+        _candidatesError.value = null
+        _candidateMessage.value = null
+        _candidatesLoading.value = true
         viewModelScope.launch {
-            val result = repositories.importStars(accountId)
-            if (request != starsRequest) return@launch
+            val result = when (source) {
+                AccountListSource.ACCOUNT -> repositories.importAccountRepos(accountId)
+                AccountListSource.STARRED -> repositories.importStars(accountId)
+            }
+            if (request != candidatesRequest) return@launch
             result
-                .onSuccess { _stars.value = it }
+                .onSuccess { _candidates.value = it }
                 .onFailure {
-                    _stars.value = emptyList()
-                    _starsError.value = friendlyMessage(it)
+                    _candidates.value = emptyList()
+                    _candidatesError.value = friendlyMessage(it)
                 }
-            _starsLoading.value = false
+            _candidatesLoading.value = false
         }
     }
 
-    fun addStar(star: StarredRepo, accountId: Long) {
-        val key = starKey(star)
-        if (_starBusy.value != null || key in _addedStars.value) return
+    fun addCandidate(candidate: RepoCandidate, accountId: Long) {
+        val key = candidateKey(candidate)
+        if (_candidateBusy.value != null || key in _addedCandidates.value) return
         viewModelScope.launch {
-            _starBusy.value = key
-            _starMessage.value = null
-            repositories.addFavorite(star.htmlUrl, accountId)
+            _candidateBusy.value = key
+            _candidateMessage.value = null
+            repositories.addFavorite(candidate.htmlUrl, accountId)
                 .onSuccess {
-                    _addedStars.value = _addedStars.value + key
-                    _starMessage.value = "Added ${star.owner}/${star.repo}."
+                    _addedCandidates.value = _addedCandidates.value + key
+                    _candidateMessage.value = "Added ${candidate.owner}/${candidate.repo}."
                 }
                 .onFailure {
                     val message = friendlyMessage(it)
                     if (message.contains("already in your favorites", ignoreCase = true)) {
-                        _addedStars.value = _addedStars.value + key
+                        _addedCandidates.value = _addedCandidates.value + key
                     }
-                    _starMessage.value = message
+                    _candidateMessage.value = message
                 }
-            _starBusy.value = null
+            _candidateBusy.value = null
         }
     }
 
@@ -114,12 +122,12 @@ class AddFavoriteViewModel(
         _error.value = null
     }
 
-    fun clearStarMessage() {
-        _starMessage.value = null
+    fun clearCandidateMessage() {
+        _candidateMessage.value = null
     }
 
     companion object {
-        fun starKey(star: StarredRepo): String =
-            "${star.owner.lowercase()}/${star.repo.lowercase()}"
+        fun candidateKey(candidate: RepoCandidate): String =
+            "${candidate.owner.lowercase()}/${candidate.repo.lowercase()}"
     }
 }

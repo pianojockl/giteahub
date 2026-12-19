@@ -19,6 +19,8 @@ import org.pianojockl.giteahub.ui.accounts.AccountsScreen
 import org.pianojockl.giteahub.ui.accounts.AccountsViewModel
 import org.pianojockl.giteahub.ui.add.AddFavoriteScreen
 import org.pianojockl.giteahub.ui.add.AddFavoriteViewModel
+import org.pianojockl.giteahub.ui.commit.CommitScreen
+import org.pianojockl.giteahub.ui.commit.CommitViewModel
 import org.pianojockl.giteahub.ui.favorites.FavoritesScreen
 import org.pianojockl.giteahub.ui.favorites.FavoritesViewModel
 import org.pianojockl.giteahub.ui.file.FileScreen
@@ -33,22 +35,27 @@ private const val ROUTE_ADD = "add"
 private const val ROUTE_ACCOUNTS = "accounts"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_REPO = "repo/{favoriteId}"
-private const val ROUTE_FILE = "file/{favoriteId}/{pathToken}"
+private const val ROUTE_FILE = "file/{favoriteId}/{refToken}/{pathToken}"
+private const val ROUTE_COMMIT = "commit/{favoriteId}/{sha}"
 private const val ARG_FAVORITE_ID = "favoriteId"
+private const val ARG_REF_TOKEN = "refToken"
 private const val ARG_PATH_TOKEN = "pathToken"
+private const val ARG_SHA = "sha"
 
 private fun repoRoute(favoriteId: Long): String = "repo/$favoriteId"
 
-private fun fileRoute(favoriteId: Long, path: String): String =
-    "file/$favoriteId/${encodePathToken(path)}"
+private fun fileRoute(favoriteId: Long, ref: String, path: String): String =
+    "file/$favoriteId/${encodeToken(ref)}/${encodeToken(path)}"
 
-private fun encodePathToken(path: String): String =
+private fun commitRoute(favoriteId: Long, sha: String): String = "commit/$favoriteId/$sha"
+
+private fun encodeToken(value: String): String =
     Base64.encodeToString(
-        path.toByteArray(Charsets.UTF_8),
+        value.toByteArray(Charsets.UTF_8),
         Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
     )
 
-private fun decodePathToken(token: String): String = runCatching {
+private fun decodeToken(token: String): String = runCatching {
     String(
         Base64.decode(token, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
         Charsets.UTF_8,
@@ -102,29 +109,29 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val adding by viewModel.adding.collectAsStateWithLifecycle()
             val error by viewModel.error.collectAsStateWithLifecycle()
             val added by viewModel.added.collectAsStateWithLifecycle()
-            val stars by viewModel.stars.collectAsStateWithLifecycle()
-            val starsLoading by viewModel.starsLoading.collectAsStateWithLifecycle()
-            val starsError by viewModel.starsError.collectAsStateWithLifecycle()
-            val addedStars by viewModel.addedStars.collectAsStateWithLifecycle()
-            val starBusy by viewModel.starBusy.collectAsStateWithLifecycle()
-            val starMessage by viewModel.starMessage.collectAsStateWithLifecycle()
+            val candidates by viewModel.candidates.collectAsStateWithLifecycle()
+            val candidatesLoading by viewModel.candidatesLoading.collectAsStateWithLifecycle()
+            val candidatesError by viewModel.candidatesError.collectAsStateWithLifecycle()
+            val addedCandidates by viewModel.addedCandidates.collectAsStateWithLifecycle()
+            val candidateBusy by viewModel.candidateBusy.collectAsStateWithLifecycle()
+            val candidateMessage by viewModel.candidateMessage.collectAsStateWithLifecycle()
 
             AddFavoriteScreen(
                 accounts = accounts,
                 adding = adding,
                 error = error,
                 added = added,
-                stars = stars,
-                starsLoading = starsLoading,
-                starsError = starsError,
-                addedStars = addedStars,
-                starBusy = starBusy,
-                starMessage = starMessage,
+                candidates = candidates,
+                candidatesLoading = candidatesLoading,
+                candidatesError = candidatesError,
+                addedCandidates = addedCandidates,
+                candidateBusy = candidateBusy,
+                candidateMessage = candidateMessage,
                 onAddUrl = viewModel::addFromUrl,
-                onLoadStars = viewModel::loadStars,
-                onAddStar = viewModel::addStar,
+                onLoadCandidates = viewModel::loadCandidates,
+                onAddCandidate = viewModel::addCandidate,
                 onClearError = viewModel::clearError,
-                onClearStarMessage = viewModel::clearStarMessage,
+                onClearCandidateMessage = viewModel::clearCandidateMessage,
                 onAdded = { navController.popBackStack() },
                 onBack = { navController.popBackStack() },
             )
@@ -178,33 +185,68 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
             val factory = remember(container, favoriteId) {
                 viewModelFactory {
-                    initializer { RepoViewModel(container.repositories, favoriteId) }
+                    initializer {
+                        RepoViewModel(container.repositories, container.settings, favoriteId)
+                    }
                 }
             }
             val viewModel: RepoViewModel = viewModel(factory = factory)
             val favorite by viewModel.favorite.collectAsStateWithLifecycle()
+            val ref by viewModel.currentRef.collectAsStateWithLifecycle()
             val path by viewModel.path.collectAsStateWithLifecycle()
             val entries by viewModel.entries.collectAsStateWithLifecycle()
             val loading by viewModel.loading.collectAsStateWithLifecycle()
             val error by viewModel.error.collectAsStateWithLifecycle()
+            val datesLoading by viewModel.datesLoading.collectAsStateWithLifecycle()
+            val datesError by viewModel.datesError.collectAsStateWithLifecycle()
+            val sortField by viewModel.sortField.collectAsStateWithLifecycle()
+            val sortDirection by viewModel.sortDirection.collectAsStateWithLifecycle()
             val tab by viewModel.tab.collectAsStateWithLifecycle()
             val readme by viewModel.readme.collectAsStateWithLifecycle()
+            val refs by viewModel.refs.collectAsStateWithLifecycle()
+            val refsLoading by viewModel.refsLoading.collectAsStateWithLifecycle()
+            val refsError by viewModel.refsError.collectAsStateWithLifecycle()
+            val commits by viewModel.commits.collectAsStateWithLifecycle()
+            val commitsLoading by viewModel.commitsLoading.collectAsStateWithLifecycle()
+            val commitsLoadingMore by viewModel.commitsLoadingMore.collectAsStateWithLifecycle()
+            val commitsError by viewModel.commitsError.collectAsStateWithLifecycle()
+            val hasMoreCommits by viewModel.hasMoreCommits.collectAsStateWithLifecycle()
 
             RepoScreen(
                 favorite = favorite,
+                ref = ref,
                 path = path,
                 entries = entries,
                 loading = loading,
                 error = error,
-                tab = tab,
+                datesLoading = datesLoading,
+                datesError = datesError,
+                sortField = sortField,
+                sortDirection = sortDirection,
                 readme = readme,
-                loadImage = { p -> container.repositories.readFile(favoriteId, p) },
+                tab = tab,
+                refs = refs,
+                refsLoading = refsLoading,
+                refsError = refsError,
+                commits = commits,
+                commitsLoading = commitsLoading,
+                commitsLoadingMore = commitsLoadingMore,
+                commitsError = commitsError,
+                hasMoreCommits = hasMoreCommits,
+                loadImage = { p -> container.repositories.readFile(favoriteId, p, ref) },
                 onLoadDirectory = viewModel::loadDirectory,
                 onSelectTab = viewModel::selectTab,
-                onOpenFile = { p -> navController.navigate(fileRoute(favoriteId, p)) },
+                onOpenFile = { p -> navController.navigate(fileRoute(favoriteId, ref, p)) },
+                onOpenCommit = { sha -> navController.navigate(commitRoute(favoriteId, sha)) },
                 onGoUp = { viewModel.goUp() },
                 onRefresh = viewModel::refresh,
                 onBack = { navController.popBackStack() },
+                onSortFieldChange = viewModel::setSortField,
+                onSortDirectionChange = viewModel::setSortDirection,
+                onLoadRefs = viewModel::loadRefs,
+                onSelectRef = viewModel::selectRef,
+                onLoadMoreCommits = { viewModel.loadCommits(reset = false) },
+                onRetryCommits = { viewModel.loadCommits(reset = true) },
             )
         }
 
@@ -212,24 +254,52 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             route = ROUTE_FILE,
             arguments = listOf(
                 navArgument(ARG_FAVORITE_ID) { type = NavType.LongType },
+                navArgument(ARG_REF_TOKEN) { type = NavType.StringType },
                 navArgument(ARG_PATH_TOKEN) { type = NavType.StringType },
             ),
         ) { entry ->
             val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
-            val path = decodePathToken(entry.arguments?.getString(ARG_PATH_TOKEN).orEmpty())
-            val factory = remember(container, favoriteId, path) {
+            val ref = decodeToken(entry.arguments?.getString(ARG_REF_TOKEN).orEmpty())
+            val path = decodeToken(entry.arguments?.getString(ARG_PATH_TOKEN).orEmpty())
+            val factory = remember(container, favoriteId, ref, path) {
                 viewModelFactory {
-                    initializer { FileViewModel(container.repositories, favoriteId, path) }
+                    initializer { FileViewModel(container.repositories, favoriteId, ref, path) }
                 }
             }
             val viewModel: FileViewModel = viewModel(factory = factory)
             val state by viewModel.state.collectAsStateWithLifecycle()
 
             FileScreen(
+                ref = ref,
                 path = path,
                 state = state,
-                loadFile = { p -> container.repositories.readFile(favoriteId, p) },
-                onOpenFile = { p -> navController.navigate(fileRoute(favoriteId, p)) },
+                loadFile = { p -> container.repositories.readFile(favoriteId, p, ref) },
+                onOpenFile = { p -> navController.navigate(fileRoute(favoriteId, ref, p)) },
+                onRetry = viewModel::load,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = ROUTE_COMMIT,
+            arguments = listOf(
+                navArgument(ARG_FAVORITE_ID) { type = NavType.LongType },
+                navArgument(ARG_SHA) { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
+            val sha = entry.arguments?.getString(ARG_SHA).orEmpty()
+            val factory = remember(container, favoriteId, sha) {
+                viewModelFactory {
+                    initializer { CommitViewModel(container.repositories, favoriteId, sha) }
+                }
+            }
+            val viewModel: CommitViewModel = viewModel(factory = factory)
+            val state by viewModel.state.collectAsStateWithLifecycle()
+
+            CommitScreen(
+                sha = sha,
+                state = state,
                 onRetry = viewModel::load,
                 onBack = { navController.popBackStack() },
             )

@@ -272,7 +272,6 @@ class RepoViewModel(
         _hasMoreCommits.value = false
         _commitsError.value = null
         commitsPage = 0
-        _commitsError.value = null
         loadDirectory("")
         loadReadme()
         if (_tab.value == 2) loadCommits(reset = true)

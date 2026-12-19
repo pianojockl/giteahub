@@ -151,8 +151,8 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = "Roadmap") {
                     Text(
-                        "Planned next: commit history and diffs, offline copies of favorites, branch/tag selection, " +
-                            "and opt-in editing with write tokens.",
+                        "Planned next: offline copies of favorites, opt-in editing with write tokens, " +
+                            "streaming files larger than 8 MB, and Markdown heading anchors.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -107,6 +107,7 @@ internal fun parseUnifiedDiff(diffText: String): List<CommitFile> {
                 }
                 line.startsWith("@@") -> {
                     current.inHunks = true
+                    current.touched = true
                     current.patchLines.add(line)
                 }
             }

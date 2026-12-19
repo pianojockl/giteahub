@@ -171,8 +171,9 @@ fun AddFavoriteScreen(
                             "Public repositories work without an account. Pick an account for private repositories, " +
                                 "for higher GitHub rate limits, or for Gitea servers hosted under a sub-path."
                         } else {
-                            "My repositories lists repositories the account owns, can collaborate on, or can access " +
-                                "in organizations. Starred lists repositories the account has starred."
+                            "My repositories lists repositories visible to the account: on GitHub those you own, " +
+                                "collaborate on or access through organizations; on Gitea those the account owns. " +
+                                "Starred lists repositories the account has starred."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

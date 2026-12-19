@@ -513,7 +513,7 @@ private fun SortControls(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (datesLoading) {
+        if (field == FileSortField.LAST_MODIFIED && datesLoading) {
             LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
             Text(
                 "Loading last-modified dates for this directory…",
@@ -522,7 +522,7 @@ private fun SortControls(
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        if (datesError != null) {
+        if (field == FileSortField.LAST_MODIFIED && datesError != null) {
             Text(
                 text = datesError,
                 style = MaterialTheme.typography.labelSmall,

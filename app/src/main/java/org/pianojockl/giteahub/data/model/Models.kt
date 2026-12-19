@@ -26,6 +26,7 @@ data class RepoInfo(
     val htmlUrl: String,
     val updatedAt: Long?,
     val isPrivate: Boolean,
+    val sizeKb: Long = 0,
 )
 
 data class RepoEntry(
@@ -121,6 +122,8 @@ data class Favorite(
     val fetchedAt: Long,
     val lastError: String?,
     val addedAt: Long,
+    /** Repository size in KB as reported by the forge. */
+    val sizeKb: Long = 0,
 ) {
     /** The timestamp used for the merged "last modified" ordering. */
     val sortTimestamp: Long get() = lastCommitAt ?: updatedAt ?: 0L

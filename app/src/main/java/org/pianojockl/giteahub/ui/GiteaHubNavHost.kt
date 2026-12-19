@@ -73,19 +73,27 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
     ) {
         composable(ROUTE_FAVORITES) {
             val factory = remember(container) {
-                viewModelFactory { initializer { FavoritesViewModel(container.repositories) } }
+                viewModelFactory {
+                    initializer { FavoritesViewModel(container.repositories, container.settings) }
+                }
             }
             val viewModel: FavoritesViewModel = viewModel(factory = factory)
             val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+            val sortField by viewModel.sortField.collectAsStateWithLifecycle()
+            val sortDirection by viewModel.sortDirection.collectAsStateWithLifecycle()
             val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
             val message by viewModel.message.collectAsStateWithLifecycle()
             val removed by viewModel.removed.collectAsStateWithLifecycle()
 
             FavoritesScreen(
                 favorites = favorites,
+                sortField = sortField,
+                sortDirection = sortDirection,
                 refreshing = refreshing,
                 message = message,
                 removed = removed,
+                onSortFieldChange = viewModel::setSortField,
+                onSortDirectionChange = viewModel::setSortDirection,
                 onRefreshStale = viewModel::refreshIfStale,
                 onRefresh = viewModel::refresh,
                 onAdd = { navController.navigate(ROUTE_ADD) },
@@ -274,8 +282,11 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 path = path,
                 state = state,
                 loadFile = { p -> container.repositories.readFile(favoriteId, p, ref) },
+                streamFile = { sink ->
+                    container.repositories.streamFile(favoriteId, ref, path) { input -> sink(input) }
+                },
                 onOpenFile = { p -> navController.navigate(fileRoute(favoriteId, ref, p)) },
-                onRetry = viewModel::load,
+                onRetry = { viewModel.load(force = true) },
                 onBack = { navController.popBackStack() },
             )
         }

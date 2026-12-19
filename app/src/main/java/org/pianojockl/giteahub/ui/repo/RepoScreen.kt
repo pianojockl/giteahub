@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -56,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,8 +78,10 @@ import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.ForgeBadge
 import org.pianojockl.giteahub.ui.components.LoadingBox
+import org.pianojockl.giteahub.ui.components.SortMenuButton
 import org.pianojockl.giteahub.ui.markdown.MarkdownView
 import org.pianojockl.giteahub.ui.relativeTime
+import kotlinx.coroutines.launch
 
 @Composable
 fun RepoScreen(
@@ -118,6 +122,8 @@ fun RepoScreen(
     modifier: Modifier = Modifier,
 ) {
     var showRefPicker by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     BackHandler(enabled = tab == 0 && path.isNotBlank()) { onGoUp() }
 
     if (showRefPicker) {
@@ -186,6 +192,7 @@ fun RepoScreen(
             return@Scaffold
         }
         LazyColumn(
+            state = listState,
             modifier = Modifier.padding(padding).fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -277,6 +284,9 @@ fun RepoScreen(
                         loadImage = loadImage,
                         onOpenFile = onOpenFile,
                         onRetry = onRefresh,
+                        onScrollToOffset = { y ->
+                            scope.launch { listState.animateScrollToItem(2, y) }
+                        },
                     )
                 }
             } else {
@@ -437,76 +447,18 @@ private fun SortControls(
     onFieldChange: (FileSortField) -> Unit,
     onDirectionChange: (SortDirection) -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box {
-                TextButton(onClick = { menuOpen = true }) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Sort,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Sort: ${field.label} · ${direction.label}")
-                    Icon(
-                        Icons.Filled.ArrowDropDown,
-                        contentDescription = "Change file sorting",
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    Text(
-                        "Sort by",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                    FileSortField.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label) },
-                            leadingIcon = {
-                                if (field == option) {
-                                    Icon(Icons.Filled.Check, contentDescription = "Selected", modifier = Modifier.size(18.dp))
-                                } else {
-                                    Spacer(Modifier.size(18.dp))
-                                }
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onFieldChange(option)
-                            },
-                        )
-                    }
-                    HorizontalDivider()
-                    Text(
-                        "Order",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                    SortDirection.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label) },
-                            leadingIcon = {
-                                if (direction == option) {
-                                    Icon(Icons.Filled.Check, contentDescription = "Selected", modifier = Modifier.size(18.dp))
-                                } else {
-                                    Spacer(Modifier.size(18.dp))
-                                }
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onDirectionChange(option)
-                            },
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
+            SortMenuButton(
+                field = field,
+                direction = direction,
+                onFieldChange = onFieldChange,
+                onDirectionChange = onDirectionChange,
+                modifier = Modifier.weight(1f),
+            )
             Text(
                 text = "Folders first",
                 style = MaterialTheme.typography.labelSmall,
@@ -516,7 +468,7 @@ private fun SortControls(
         if (field == FileSortField.LAST_MODIFIED && datesLoading) {
             LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
             Text(
-                "Loading last-modified dates for this directory…",
+                "Loading last-modified dates…",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
@@ -790,6 +742,7 @@ private fun ReadmePane(
     loadImage: suspend (String) -> FilePayload,
     onOpenFile: (String) -> Unit,
     onRetry: () -> Unit,
+    onScrollToOffset: (Int) -> Unit,
 ) {
     when {
         readme.loading -> Row(
@@ -815,6 +768,7 @@ private fun ReadmePane(
                 currentPath = "README.md",
                 loadImage = loadImage,
                 onOpenInternal = onOpenFile,
+                onScrollToOffset = onScrollToOffset,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

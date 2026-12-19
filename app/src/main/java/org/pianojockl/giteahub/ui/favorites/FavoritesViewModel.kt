@@ -6,15 +6,31 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.model.Favorite
+import org.pianojockl.giteahub.data.model.FileSortField
+import org.pianojockl.giteahub.data.model.SortDirection
+import org.pianojockl.giteahub.data.settings.SettingsRepository
+import org.pianojockl.giteahub.data.sortFavorites
 
-class FavoritesViewModel(private val repositories: RepositoryStore) : ViewModel() {
+class FavoritesViewModel(
+    private val repositories: RepositoryStore,
+    private val settings: SettingsRepository,
+) : ViewModel() {
 
-    val favorites: StateFlow<List<Favorite>> = repositories.favorites
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val sortField: StateFlow<FileSortField> = settings.repoSortField
+    val sortDirection: StateFlow<SortDirection> = settings.repoSortDirection
+
+    val favorites: StateFlow<List<Favorite>> = combine(
+        repositories.favorites,
+        sortField,
+        sortDirection,
+    ) { list, field, direction ->
+        sortFavorites(list, field, direction)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
@@ -24,6 +40,14 @@ class FavoritesViewModel(private val repositories: RepositoryStore) : ViewModel(
 
     private val _removed = MutableStateFlow<String?>(null)
     val removed: StateFlow<String?> = _removed.asStateFlow()
+
+    fun setSortField(field: FileSortField) {
+        settings.setRepoSortField(field)
+    }
+
+    fun setSortDirection(direction: SortDirection) {
+        settings.setRepoSortDirection(direction)
+    }
 
     fun refreshIfStale() {
         if (_refreshing.value) return

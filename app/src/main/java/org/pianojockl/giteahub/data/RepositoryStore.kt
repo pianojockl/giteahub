@@ -1,5 +1,6 @@
 package org.pianojockl.giteahub.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -9,9 +10,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.pianojockl.giteahub.data.cache.DirectoryCacheCodec
+import org.pianojockl.giteahub.data.db.DirectoryCacheEntity
 import org.pianojockl.giteahub.data.db.FavoriteDao
 import org.pianojockl.giteahub.data.db.FavoriteEntity
+import org.pianojockl.giteahub.data.db.FileCacheEntity
 import org.pianojockl.giteahub.data.db.GiteaHubDatabase
+import org.pianojockl.giteahub.data.db.PathDateEntity
 import org.pianojockl.giteahub.data.forge.ForgeApi
 import org.pianojockl.giteahub.data.forge.ForgeApiFactory
 import org.pianojockl.giteahub.data.forge.ForgeException
@@ -19,14 +24,17 @@ import org.pianojockl.giteahub.data.forge.ForgeLimits
 import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.Favorite
+import org.pianojockl.giteahub.data.model.FilePayload
+import org.pianojockl.giteahub.data.model.FileSortField
 import org.pianojockl.giteahub.data.model.ForgeKind
 import org.pianojockl.giteahub.data.model.RefInfo
-import org.pianojockl.giteahub.data.model.RefKind
 import org.pianojockl.giteahub.data.model.RefSet
 import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.RepoRef
+import org.pianojockl.giteahub.data.model.SortDirection
 import org.pianojockl.giteahub.data.settings.CredentialCipher
+import java.io.InputStream
 import java.util.Locale
 
 data class EntryDatesResult(
@@ -34,13 +42,14 @@ data class EntryDatesResult(
     val error: String?,
 )
 
-/** Local favorites and every read operation against the forges. */
+/** Local favorites, persistent caches and every read operation against the forges. */
 class RepositoryStore(
     private val database: GiteaHubDatabase,
     private val accounts: AccountRepository,
     private val apiFactory: ForgeApiFactory,
 ) {
     private val favoriteDao: FavoriteDao = database.favoriteDao()
+    private val cacheDao = database.cacheDao()
 
     val favorites: Flow<List<Favorite>> = favoriteDao.observeAll().map { list ->
         sortFavorites(list.map { it.toFavorite() })
@@ -94,6 +103,7 @@ class RepositoryStore(
                     fetchedAt = now,
                     lastError = commitResult.exceptionOrNull()?.let { friendlyMessage(it) },
                     addedAt = now,
+                    sizeKb = info.sizeKb,
                 )
                 val id = favoriteDao.insert(entity)
                 favoriteDao.getById(id)?.toFavorite()
@@ -102,6 +112,9 @@ class RepositoryStore(
         }
 
     suspend fun removeFavorite(id: Long) = withContext(Dispatchers.IO) {
+        cacheDao.deleteDirectoriesForFavorite(id)
+        cacheDao.deletePathDatesForFavorite(id)
+        cacheDao.deleteFilesForFavorite(id)
         favoriteDao.deleteById(id)
     }
 
@@ -131,12 +144,7 @@ class RepositoryStore(
         val favorite = favoriteDao.getById(id) ?: return "Favorite not found."
         return try {
             val api = apiFor(favorite)
-            val ref = RepoRef(
-                kind = ForgeKind.fromName(favorite.kind),
-                serverUrl = favorite.serverUrl,
-                owner = favorite.owner,
-                repo = favorite.repo,
-            )
+            val ref = favorite.toRef()
             val commit = api.getLatestCommit(ref, favorite.defaultBranch)
             val now = System.currentTimeMillis()
             val updated = if (commit != null) {
@@ -160,35 +168,127 @@ class RepositoryStore(
         }
     }
 
-    suspend fun listDirectory(favoriteId: Long, path: String, refName: String): List<RepoEntry> =
-        withContext(Dispatchers.IO) {
+    /**
+     * Returns a directory listing. Fresh cache entries (10 minutes) are served without
+     * network traffic; expired cache entries are used as a fallback if the network fails.
+     */
+    suspend fun listDirectory(
+        favoriteId: Long,
+        path: String,
+        refName: String,
+        forceRefresh: Boolean = false,
+    ): List<RepoEntry> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val cachedEntity = cacheDao.getDirectory(favoriteId, refName, path)
+        val cachedEntries = cachedEntity?.entriesJson?.let { DirectoryCacheCodec.decode(it) }
+        if (!forceRefresh && cachedEntity != null && cachedEntries != null &&
+            now - cachedEntity.fetchedAt < DIRECTORY_TTL_MS
+        ) {
+            return@withContext cachedEntries
+        }
+        try {
             val favorite = favoriteDao.getById(favoriteId)
                 ?: throw ForgeException(null, "This favorite no longer exists.")
-            val api = apiFor(favorite)
-            api.listDirectory(favorite.toRef(), refName, path)
+            val entries = apiFor(favorite).listDirectory(favorite.toRef(), refName, path)
+            cacheDao.putDirectory(
+                DirectoryCacheEntity(
+                    favoriteId = favoriteId,
+                    ref = refName,
+                    path = path,
+                    entriesJson = DirectoryCacheCodec.encode(entries),
+                    fetchedAt = now,
+                ),
+            )
+            entries
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!forceRefresh && cachedEntries != null) cachedEntries else throw e
         }
+    }
 
-    suspend fun readFile(favoriteId: Long, path: String, refName: String) =
-        withContext(Dispatchers.IO) {
+    /**
+     * Returns file bytes up to the preview cap. Fresh cache entries (30 minutes) are
+     * served without network traffic; stale cache entries are used if the network fails.
+     */
+    suspend fun readFile(
+        favoriteId: Long,
+        path: String,
+        refName: String,
+        forceRefresh: Boolean = false,
+    ): FilePayload = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val cached = cacheDao.getFile(favoriteId, refName, path)
+        if (!forceRefresh && cached != null && now - cached.fetchedAt < FILE_TTL_MS) {
+            cacheDao.touchFile(favoriteId, refName, path, now)
+            return@withContext FilePayload(path, cached.bytes, cached.contentType)
+        }
+        try {
             val favorite = favoriteDao.getById(favoriteId)
                 ?: throw ForgeException(null, "This favorite no longer exists.")
-            val api = apiFor(favorite)
-            api.getFileBytes(favorite.toRef(), refName, path)
+            val payload = apiFor(favorite).getFileBytes(favorite.toRef(), refName, path)
+            cacheDao.putFile(
+                FileCacheEntity(
+                    favoriteId = favoriteId,
+                    ref = refName,
+                    path = path,
+                    bytes = payload.bytes,
+                    contentType = payload.contentType,
+                    size = payload.bytes.size.toLong(),
+                    fetchedAt = now,
+                    lastAccessedAt = now,
+                ),
+            )
+            trimFileCache()
+            payload
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!forceRefresh && cached != null) {
+                cacheDao.touchFile(favoriteId, refName, path, now)
+                FilePayload(path, cached.bytes, cached.contentType)
+            } else {
+                throw e
+            }
         }
+    }
+
+    private suspend fun trimFileCache() {
+        val files = cacheDao.allFiles()
+        var total = files.sumOf { it.size }
+        for (file in files) {
+            if (total <= FILE_CACHE_MAX_BYTES) break
+            cacheDao.deleteFile(file.favoriteId, file.ref, file.path)
+            total -= file.size
+        }
+    }
+
+    /** Streams a file of any size to [sink] on an IO thread, bypassing the preview cache. */
+    suspend fun streamFile(
+        favoriteId: Long,
+        refName: String,
+        path: String,
+        sink: (InputStream) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        val favorite = favoriteDao.getById(favoriteId)
+            ?: throw ForgeException(null, "This favorite no longer exists.")
+        apiFor(favorite).streamFile(favorite.toRef(), refName, path, sink)
+    }
 
     /** Returns the root README, preferring Markdown-named files. */
-    suspend fun findReadme(favoriteId: Long, refName: String): Pair<String, ByteArray>? =
-        withContext(Dispatchers.IO) {
-            val favorite = favoriteDao.getById(favoriteId) ?: return@withContext null
-            val api = apiFor(favorite)
-            val entries = api.listDirectory(favorite.toRef(), refName, "")
-            val candidates = listOf("readme.md", "readme.markdown", "readme", "readme.txt", "readme.mdown")
-            val match = candidates.firstNotNullOfOrNull { name ->
-                entries.firstOrNull { !it.isDirectory && it.name.lowercase(Locale.ROOT) == name }
-            } ?: return@withContext null
-            val payload = api.getFileBytes(favorite.toRef(), refName, match.path)
-            match.name to payload.bytes
-        }
+    suspend fun findReadme(
+        favoriteId: Long,
+        refName: String,
+        forceRefresh: Boolean = false,
+    ): Pair<String, ByteArray>? {
+        val entries = listDirectory(favoriteId, "", refName, forceRefresh)
+        val candidates = listOf("readme.md", "readme.markdown", "readme", "readme.txt", "readme.mdown")
+        val match = candidates.firstNotNullOfOrNull { name ->
+            entries.firstOrNull { !it.isDirectory && it.name.lowercase(Locale.ROOT) == name }
+        } ?: return null
+        val payload = readFile(favoriteId, match.path, refName, forceRefresh)
+        return match.name to payload.bytes
+    }
 
     suspend fun listRefs(favoriteId: Long): RefSet = withContext(Dispatchers.IO) {
         val favorite = favoriteDao.getById(favoriteId)
@@ -223,40 +323,105 @@ class RepositoryStore(
             apiFor(favorite).getCommit(favorite.toRef(), sha)
         }
 
-    /** Fetches the last commit date touching each entry; failures leave that entry without a date. */
+    /**
+     * Fetches last-commit dates for directory entries. Dates are cached persistently
+     * for seven days; missing or expired entries are refreshed. A signed-in GitHub
+     * account uses a batched GraphQL query, other accounts use cached REST lookups.
+     */
     suspend fun entryDates(
         favoriteId: Long,
         refName: String,
         entries: List<RepoEntry>,
+        forceRefresh: Boolean = false,
     ): EntryDatesResult = withContext(Dispatchers.IO) {
+        if (entries.isEmpty()) return@withContext EntryDatesResult(emptyMap(), null)
+        val now = System.currentTimeMillis()
+
+        val cachedByPath = mutableMapOf<String, PathDateEntity>()
+        for (chunk in entries.map { it.path }.distinct().chunked(400)) {
+            cacheDao.getPathDates(favoriteId, refName, chunk).forEach { cachedByPath[it.path] = it }
+        }
+
+        val dates = mutableMapOf<String, Long>()
+        val staleFallback = mutableMapOf<String, Long?>()
+        val toFetch = mutableListOf<RepoEntry>()
+        val seen = mutableSetOf<String>()
+        for (entry in entries) {
+            if (!seen.add(entry.path)) continue
+            val cached = cachedByPath[entry.path]
+            if (cached != null) {
+                staleFallback[entry.path] = cached.lastModifiedAt
+                if (!forceRefresh && now - cached.fetchedAt < PATH_DATE_TTL_MS) {
+                    cached.lastModifiedAt?.let { dates[entry.path] = it }
+                    continue
+                }
+            }
+            toFetch += entry
+        }
+        if (toFetch.isEmpty()) return@withContext EntryDatesResult(dates, null)
+
         val favorite = favoriteDao.getById(favoriteId)
             ?: throw ForgeException(null, "This favorite no longer exists.")
         val api = apiFor(favorite)
         val ref = favorite.toRef()
-        val semaphore = Semaphore(6)
-        val results = coroutineScope {
-            entries.map { entry ->
-                async {
-                    semaphore.withPermit {
-                        runCatching { api.getPathLastModified(ref, refName, entry.path) }
+
+        val batch: Map<String, Long?>? = try {
+            api.getPathsLastModified(ref, refName, toFetch.map { it.path })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Fall through to per-path lookups, which have their own error reporting.
+            null
+        }
+
+        val outcomes: List<Result<Long?>> = if (batch != null) {
+            toFetch.map { entry -> Result.success(batch[entry.path]) }
+        } else {
+            val semaphore = Semaphore(6)
+            coroutineScope {
+                toFetch.map { entry ->
+                    async {
+                        semaphore.withPermit {
+                            try {
+                                Result.success(api.getPathLastModified(ref, refName, entry.path))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Result.failure(e)
+                            }
+                        }
                     }
-                }
-            }.awaitAll()
+                }.awaitAll()
+            }
         }
-        val dates = mutableMapOf<String, Long>()
+
+        val newCache = mutableListOf<PathDateEntity>()
         var firstError: Throwable? = null
-        entries.forEachIndexed { index, entry ->
-            val result = results[index]
-            val date = result.getOrNull()
-            if (date != null) dates[entry.path] = date
-            if (result.isFailure && firstError == null) firstError = result.exceptionOrNull()
+        toFetch.forEachIndexed { index, entry ->
+            val outcome = outcomes[index]
+            if (outcome.isSuccess) {
+                val value = outcome.getOrNull()
+                newCache += PathDateEntity(
+                    favoriteId = favoriteId,
+                    ref = refName,
+                    path = entry.path,
+                    lastModifiedAt = value,
+                    fetchedAt = now,
+                )
+                if (value != null) dates[entry.path] = value
+            } else {
+                if (firstError == null) firstError = outcome.exceptionOrNull()
+                staleFallback[entry.path]?.let { dates[entry.path] = it }
+            }
         }
+        if (newCache.isNotEmpty()) cacheDao.putPathDates(newCache)
+
         val error = firstError?.let { failure ->
             val message = friendlyMessage(failure)
             if (dates.isEmpty()) {
                 message
             } else {
-                "Some modification dates could not be loaded: $message"
+                "Some modification dates could not be refreshed: $message"
             }
         }
         EntryDatesResult(dates, error)
@@ -314,18 +479,38 @@ class RepositoryStore(
 
     companion object {
         const val STALE_AFTER_MS = 15 * 60 * 1000L
+        const val DIRECTORY_TTL_MS = 10 * 60 * 1000L
+        const val FILE_TTL_MS = 30 * 60 * 1000L
+        const val PATH_DATE_TTL_MS = 7 * 24 * 60 * 60 * 1000L
+        const val FILE_CACHE_MAX_BYTES = 64L * 1024 * 1024
 
         fun repoKey(kind: ForgeKind, serverUrl: String, owner: String, repo: String): String =
             listOf(kind.name, serverUrl, owner, repo).joinToString("|") { it.lowercase(Locale.ROOT) }
     }
 }
 
-fun sortFavorites(favorites: List<Favorite>): List<Favorite> = favorites.sortedWith(
-    compareByDescending<Favorite> { it.sortTimestamp }
-        .thenBy { it.owner.lowercase(Locale.ROOT) }
-        .thenBy { it.repo.lowercase(Locale.ROOT) }
-        .thenBy { it.id },
-)
+fun sortFavorites(
+    favorites: List<Favorite>,
+    field: FileSortField = FileSortField.LAST_MODIFIED,
+    direction: SortDirection = SortDirection.DESCENDING,
+): List<Favorite> {
+    val order = if (direction == SortDirection.ASCENDING) 1 else -1
+    return favorites.sortedWith { a, b ->
+        val primary = when (field) {
+            FileSortField.NAME -> order * compareFavoriteNames(a, b)
+            FileSortField.SIZE -> order * a.sizeKb.compareTo(b.sizeKb)
+            FileSortField.LAST_MODIFIED -> order * a.sortTimestamp.compareTo(b.sortTimestamp)
+        }
+        if (primary != 0) primary else compareFavoriteNames(a, b)
+    }
+}
+
+private fun compareFavoriteNames(a: Favorite, b: Favorite): Int {
+    val left = "${a.owner}/${a.repo}".lowercase(Locale.ROOT)
+    val right = "${b.owner}/${b.repo}".lowercase(Locale.ROOT)
+    val folded = left.compareTo(right)
+    return if (folded != 0) folded else "${a.owner}/${a.repo}".compareTo("${b.owner}/${b.repo}")
+}
 
 fun friendlyMessage(error: Throwable): String = when (error) {
     is ForgeException -> error.message ?: "Request failed."
@@ -352,4 +537,5 @@ internal fun FavoriteEntity.toFavorite(): Favorite = Favorite(
     fetchedAt = fetchedAt,
     lastError = lastError,
     addedAt = addedAt,
+    sizeKb = sizeKb,
 )

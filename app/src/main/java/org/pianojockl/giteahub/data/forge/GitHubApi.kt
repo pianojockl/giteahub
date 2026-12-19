@@ -2,6 +2,9 @@ package org.pianojockl.giteahub.data.forge
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.FilePayload
@@ -15,12 +18,15 @@ import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.RepoInfo
 import org.pianojockl.giteahub.data.model.RepoRef
 import okhttp3.OkHttpClient
+import java.io.InputStream
 
 internal class GitHubApi(
     client: OkHttpClient,
     token: String?,
     private val api: String = ForgeUrls.GITHUB_API,
 ) : ForgeApi {
+
+    private val hasToken = !token.isNullOrBlank()
 
     private val http = ForgeHttp(
         client = client,
@@ -46,6 +52,7 @@ internal class GitHubApi(
             htmlUrl = obj.str("html_url") ?: "https://github.com/${ref.owner}/${ref.repo}",
             updatedAt = parseDate(obj.str("pushed_at")) ?: parseDate(obj.str("updated_at")),
             isPrivate = obj.bool("private"),
+            sizeKb = obj.long("size") ?: 0L,
         )
     }
 
@@ -72,6 +79,51 @@ internal class GitHubApi(
         return parseCommitElement(first)?.date
     }
 
+    /**
+     * Signed-in GitHub accounts get a batched GraphQL lookup: up to
+     * [ForgeLimits.GRAPHQL_DATE_BATCH] paths per HTTP request instead of one REST
+     * request per directory entry. Unauthenticated users fall back to REST.
+     */
+    override suspend fun getPathsLastModified(
+        ref: RepoRef,
+        refName: String,
+        paths: List<String>,
+    ): Map<String, Long?>? {
+        if (!hasToken) return null
+        if (paths.isEmpty()) return emptyMap()
+        val result = linkedMapOf<String, Long?>()
+        for (chunk in paths.chunked(ForgeLimits.GRAPHQL_DATE_BATCH)) {
+            val aliases = chunk.mapIndexed { index, path ->
+                "p$index: history(first: 1, path: ${JsonPrimitive(path)}) { nodes { committedDate } }"
+            }.joinToString(" ")
+            val query = "query { repository(owner: ${JsonPrimitive(ref.owner)}, name: ${JsonPrimitive(ref.repo)}) " +
+                "{ object(expression: ${JsonPrimitive(refName)}) { __typename ... on Commit { $aliases } } } }"
+            val response = graphql(query)
+            val obj = response.obj("data")?.obj("repository")?.obj("object")
+                ?: throw ForgeException(null, "GitHub returned no commit for revision $refName.")
+            if (obj.str("__typename") != "Commit") {
+                throw ForgeException(null, "Revision $refName cannot be queried for file dates.")
+            }
+            chunk.forEachIndexed { index, path ->
+                val node = obj.obj("p$index")?.arr("nodes")?.firstOrNull()?.asObjectOrNull()
+                result[path] = parseDate(node?.str("committedDate"))
+            }
+        }
+        return result
+    }
+
+    private suspend fun graphql(query: String): JsonObject {
+        val body = buildJsonObject { put("query", query) }.toString()
+        val parsed = http.postJson("$api/graphql", body).asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected response from GitHub GraphQL.")
+        val errors = parsed.arr("errors")
+        if (errors != null && errors.isNotEmpty()) {
+            val message = (errors.firstOrNull() as? JsonObject)?.str("message")
+            throw ForgeException(null, message ?: "GitHub GraphQL request failed.")
+        }
+        return parsed
+    }
+
     override suspend fun listDirectory(ref: RepoRef, refName: String, path: String): List<RepoEntry> {
         val pathPart = if (path.isBlank()) "" else "/${encPath(path)}"
         val element = http.getJson("${repoUrl(ref)}/contents$pathPart?ref=${enc(refName)}")
@@ -96,6 +148,19 @@ internal class GitHubApi(
             "application/vnd.github.raw+json",
         )
         return FilePayload(path = path, bytes = result.bytes, contentType = result.contentType)
+    }
+
+    override suspend fun streamFile(
+        ref: RepoRef,
+        refName: String,
+        path: String,
+        sink: (InputStream) -> Unit,
+    ) {
+        http.stream(
+            "${repoUrl(ref)}/contents/${encPath(path)}?ref=${enc(refName)}",
+            "application/vnd.github.raw+json",
+            sink,
+        )
     }
 
     override suspend fun listStarred(): List<RepoCandidate> {

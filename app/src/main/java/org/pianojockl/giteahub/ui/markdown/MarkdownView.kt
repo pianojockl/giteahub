@@ -6,6 +6,7 @@ import android.graphics.Color as AndroidColor
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.text.Spanned
 import android.text.method.LinkMovementMethod
 import android.util.TypedValue
 import android.widget.TextView
@@ -24,6 +25,7 @@ import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
 import io.noties.markwon.MarkwonConfiguration
 import io.noties.markwon.core.MarkwonTheme
+import io.noties.markwon.core.spans.HeadingSpan
 import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.ext.tasklist.TaskListPlugin
 import io.noties.markwon.image.ImageItem
@@ -32,6 +34,8 @@ import io.noties.markwon.image.SchemeHandler
 import io.noties.markwon.image.network.OkHttpNetworkSchemeHandler
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import org.pianojockl.giteahub.data.markdown.HeadingText
+import org.pianojockl.giteahub.data.markdown.MarkdownAnchors
 import org.pianojockl.giteahub.data.markdown.MarkdownLinks
 import org.pianojockl.giteahub.data.model.FilePayload
 import java.io.ByteArrayInputStream
@@ -46,12 +50,15 @@ fun MarkdownView(
     currentPath: String,
     loadImage: suspend (String) -> FilePayload,
     onOpenInternal: (String) -> Unit,
+    onScrollToOffset: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val loader by rememberUpdatedState(loadImage)
     val openInternal by rememberUpdatedState(onOpenInternal)
+    val scrollToOffset = rememberUpdatedState(onScrollToOffset)
+    val anchorScroller = remember { AnchorScroller() }
     val rewritten = remember(markdown, currentPath) { MarkdownLinks.rewrite(markdown, currentPath) }
 
     val markwon = remember(
@@ -98,7 +105,9 @@ fun MarkdownView(
 
                 override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
                     builder.linkResolver { _, link ->
-                        handleLink(context, link, currentPath, openInternal)
+                        handleLink(context, link, currentPath, openInternal) { fragment ->
+                            anchorScroller.scrollTo(fragment)
+                        }
                     }
                 }
             })
@@ -109,6 +118,7 @@ fun MarkdownView(
         modifier = modifier,
         factory = { ctx ->
             TextView(ctx).apply {
+                anchorScroller.textView = this
                 setTextIsSelectable(true)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 setLineSpacing(0f, 1.12f)
@@ -118,6 +128,7 @@ fun MarkdownView(
             }
         },
         update = { textView ->
+            anchorScroller.onScroll = { y -> scrollToOffset.value(y) }
             textView.setTextColor(colors.onSurface.toArgb())
             textView.setLinkTextColor(colors.primary.toArgb())
             markwon.setMarkdown(textView, rewritten)
@@ -152,12 +163,20 @@ private fun handleLink(
     link: String,
     currentPath: String,
     onOpenInternal: (String) -> Unit,
+    onAnchor: (String) -> Unit,
 ) {
-    if (link.startsWith("#")) return
+    if (link.startsWith("#")) {
+        val fragment = link.removePrefix("#")
+        if (fragment.isNotBlank()) onAnchor(fragment)
+        return
+    }
     if (link.startsWith("${MarkdownLinks.OPEN_SCHEME}:")) {
         val target = MarkdownLinks.internalTarget(link) ?: return
-        // Same-file heading links are not scrolled yet; avoid reloading the page.
-        if (target.path == currentPath) return
+        if (target.path == currentPath) {
+            // Same-document heading link: scroll instead of reloading the file.
+            target.fragment?.takeIf { it.isNotBlank() }?.let(onAnchor)
+            return
+        }
         onOpenInternal(target.path)
         return
     }
@@ -167,5 +186,31 @@ private fun handleLink(
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+    }
+}
+
+/**
+ * Finds a Markwon heading span by its GitHub-style slug and reports the vertical
+ * offset of that heading inside the rendered TextView's parent.
+ */
+private class AnchorScroller {
+    var textView: TextView? = null
+    var onScroll: ((Int) -> Unit)? = null
+
+    fun scrollTo(fragment: String) {
+        val view = textView ?: return
+        val text = view.text as? Spanned ?: return
+        val layout = view.layout ?: return
+        val spans = text.getSpans(0, text.length, HeadingSpan::class.java)
+        val headings = spans.map { span ->
+            val start = text.getSpanStart(span).coerceAtLeast(0)
+            val end = text.getSpanEnd(span).coerceIn(start, text.length)
+            HeadingText(start, text.subSequence(start, end).toString())
+        }
+        val offsets = MarkdownAnchors.offsets(headings)
+        val offset = offsets[MarkdownAnchors.normalizeFragment(fragment)] ?: return
+        val line = layout.getLineForOffset(offset.coerceIn(0, text.length))
+        val y = view.top + view.totalPaddingTop + layout.getLineTop(line)
+        onScroll?.invoke(y)
     }
 }

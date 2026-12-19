@@ -11,12 +11,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.RepoCandidate
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.time.OffsetDateTime
@@ -71,30 +74,66 @@ internal class ForgeHttp(
     suspend fun getJson(url: String, accept: String = "application/json"): JsonElement =
         forgeJson.parseToJsonElement(getText(url, accept))
 
-    suspend fun getBytes(url: String, accept: String): FilePayloadResult = withContext(Dispatchers.IO) {
-        execute(url, accept).use { response ->
-            val body = response.body
-            val bytes = body?.let { readLimited(it.byteStream()) } ?: ByteArray(0)
+    suspend fun postJson(url: String, jsonBody: String): JsonElement = withContext(Dispatchers.IO) {
+        val request = newRequestBuilder(url, "application/json")
+            .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        executeRequest(request).use { response ->
+            val bytes = response.body?.let { readLimited(it.byteStream()) } ?: ByteArray(0)
             checkResponse(response, bytes)
-            FilePayloadResult(bytes, response.header("Content-Type"))
+            forgeJson.parseToJsonElement(String(bytes, Charsets.UTF_8))
         }
     }
 
-    private fun execute(url: String, accept: String): Response {
+    suspend fun getBytes(url: String, accept: String): FilePayloadResult = withContext(Dispatchers.IO) {
+        execute(url, accept).use { response ->
+            val body = response.body
+            if (!response.isSuccessful) {
+                val bytes = body?.let { readLimited(it.byteStream()) } ?: ByteArray(0)
+                checkResponse(response, bytes)
+            }
+            val contentType = response.header("Content-Type")
+            val length = body?.contentLength() ?: -1L
+            if (length > ForgeLimits.MAX_RESPONSE_BYTES) {
+                throw FileTooLargeException(fileSize = length, contentType = contentType)
+            }
+            val bytes = body?.let { readLimited(it.byteStream()) } ?: ByteArray(0)
+            FilePayloadResult(bytes, contentType)
+        }
+    }
+
+    /** Streams a successful response body directly to [sink] without buffering it in memory. */
+    suspend fun stream(url: String, accept: String, sink: (InputStream) -> Unit) = withContext(Dispatchers.IO) {
+        execute(url, accept).use { response ->
+            val body = response.body ?: throw ForgeException(null, "The server returned an empty response.")
+            if (!response.isSuccessful) {
+                val bytes = runCatching { readLimited(body.byteStream()) }.getOrDefault(ByteArray(0))
+                checkResponse(response, bytes)
+            }
+            body.byteStream().use { input -> sink(input) }
+        }
+    }
+
+    private fun newRequestBuilder(url: String, accept: String): Request.Builder {
         val builder = Request.Builder()
             .url(url)
             .header("Accept", accept)
             .header("User-Agent", "GiteaHub")
         authHeader?.let { (name, value) -> builder.header(name, value) }
         extraHeaders.forEach { (name, value) -> builder.header(name, value) }
-        return try {
-            client.newCall(builder.build()).execute()
-        } catch (e: java.io.IOException) {
-            throw ForgeException(null, "Network error: ${e.message ?: "could not reach the server"}")
-        }
+        return builder
     }
 
-    private fun readLimited(stream: java.io.InputStream): ByteArray {
+    private fun execute(url: String, accept: String): Response =
+        executeRequest(newRequestBuilder(url, accept).build())
+
+    private fun executeRequest(request: Request): Response = try {
+        client.newCall(request).execute()
+    } catch (e: java.io.IOException) {
+        throw ForgeException(null, "Network error: ${e.message ?: "could not reach the server"}")
+    }
+
+    private fun readLimited(stream: InputStream): ByteArray {
         stream.use { input ->
             val out = ByteArrayOutputStream()
             val buffer = ByteArray(16 * 1024)
@@ -104,15 +143,16 @@ internal class ForgeHttp(
                 if (read < 0) break
                 total += read
                 if (total > ForgeLimits.MAX_RESPONSE_BYTES) {
-                    throw ForgeException(
-                        null,
-                        "This file is larger than ${ForgeLimits.MAX_RESPONSE_BYTES / (1024 * 1024)} MB and cannot be opened in GiteaHub.",
-                    )
+                    throw FileTooLargeException(fileSize = null, contentType = null)
                 }
                 out.write(buffer, 0, read)
             }
             return out.toByteArray()
         }
+    }
+
+    private companion object {
+        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 
     private fun checkResponse(response: Response, body: ByteArray) {

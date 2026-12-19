@@ -32,6 +32,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -42,14 +43,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +69,7 @@ import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.LoadingBox
 import org.pianojockl.giteahub.ui.markdown.MarkdownView
 import java.io.File
+import java.io.InputStream
 
 @Composable
 fun FileScreen(
@@ -72,34 +77,59 @@ fun FileScreen(
     path: String,
     state: FileUiState,
     loadFile: suspend (String) -> FilePayload,
+    streamFile: suspend ((InputStream) -> Unit) -> Unit,
     onOpenFile: (String) -> Unit,
     onRetry: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val scrollState = rememberScrollState()
+    var transferInProgress by remember { mutableStateOf(false) }
+
     val payload = state.payload()
-    val mime = payload?.let { FileTypes.displayMime(it.first) } ?: "application/octet-stream"
+    val tooLarge = state as? FileUiState.TooLarge
+    val canTransfer = payload != null || tooLarge != null
+    val mime = payload?.let { FileTypes.displayMime(it.first) } ?: tooLarge?.mime ?: "application/octet-stream"
 
     val saveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(mime),
     ) { uri ->
-        val data = payload ?: return@rememberLauncherForActivityResult
-        if (uri != null) {
-            scope.launch {
-                val result = runCatching {
+        if (uri == null || transferInProgress) return@rememberLauncherForActivityResult
+        val data = payload
+        val large = tooLarge
+        if (data == null && large == null) return@rememberLauncherForActivityResult
+        transferInProgress = true
+        scope.launch {
+            val result: Result<Unit> = if (data != null) {
+                runCatching {
                     withContext(Dispatchers.IO) {
                         val output = context.contentResolver.openOutputStream(uri)
                             ?: error("Could not open the destination.")
                         output.use { it.write(data.second) }
                     }
                 }
-                snackbarHostState.showSnackbar(
-                    if (result.isSuccess) "Saved ${data.first}" else "Could not save: ${friendlyMessage(result.exceptionOrNull()!!)}",
-                )
+            } else {
+                runCatching {
+                    streamFile { input ->
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: error("Could not open the destination.")
+                        output.use { out -> input.copyTo(out) }
+                    }
+                }
             }
+            transferInProgress = false
+            val savedName = data?.first ?: large?.name ?: "file"
+            snackbarHostState.showSnackbar(
+                if (result.isSuccess) {
+                    "Saved $savedName"
+                } else {
+                    "Could not save: ${friendlyMessage(result.exceptionOrNull()!!)}"
+                },
+            )
         }
     }
 
@@ -138,47 +168,73 @@ fun FileScreen(
                 actions = {
                     IconButton(
                         onClick = {
-                            val data = payload ?: return@IconButton
-                            val saved = runCatching {
-                                val dir = File(context.cacheDir, "shares").apply { mkdirs() }
-                                val safeName = data.first.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "file" }
-                                val file = File(dir, safeName)
-                                file.writeBytes(data.second)
-                                FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
-                            }.getOrNull()
-                            if (saved == null) {
-                                Toast.makeText(context, "Could not prepare the file for sharing", Toast.LENGTH_SHORT).show()
-                            } else {
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = mime
-                                    putExtra(Intent.EXTRA_STREAM, saved)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            if (transferInProgress || !canTransfer) return@IconButton
+                            val data = payload
+                            val large = tooLarge
+                            if (data != null) {
+                                val uri = runCatching {
+                                    writeShareCache(context, data.first, data.second)
+                                }.getOrNull()
+                                if (uri == null) {
+                                    Toast.makeText(context, "Could not prepare the file for sharing", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    launchShare(context, data.first, mime, uri).onFailure {
+                                        Toast.makeText(context, "No app available to share this file", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
-                                runCatching {
-                                    context.startActivity(Intent.createChooser(intent, "Share ${data.first}"))
-                                }.onFailure {
-                                    Toast.makeText(context, "No app available to share this file", Toast.LENGTH_SHORT).show()
+                            } else if (large != null) {
+                                transferInProgress = true
+                                scope.launch {
+                                    val result = runCatching {
+                                        val dir = File(context.cacheDir, "shares").apply { mkdirs() }
+                                        val file = File(dir, safeShareName(large.name))
+                                        streamFile { input -> file.outputStream().use { out -> input.copyTo(out) } }
+                                        FileProvider.getUriForFile(
+                                            context,
+                                            "${BuildConfig.APPLICATION_ID}.fileprovider",
+                                            file,
+                                        )
+                                    }
+                                    val uri = result.getOrNull()
+                                    if (uri == null) {
+                                        transferInProgress = false
+                                        snackbarHostState.showSnackbar(
+                                            "Could not share: ${friendlyMessage(result.exceptionOrNull()!!)}",
+                                        )
+                                    } else {
+                                        transferInProgress = false
+                                        launchShare(context, large.name, large.mime, uri).onFailure {
+                                            Toast.makeText(context, "No app available to share this file", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                                 }
                             }
                         },
-                        enabled = payload != null,
+                        enabled = canTransfer && !transferInProgress,
                     ) {
                         Icon(Icons.Filled.Share, contentDescription = "Share file")
                     }
                     IconButton(
                         onClick = {
-                            val data = payload ?: return@IconButton
-                            saveLauncher.launch(data.first)
+                            if (transferInProgress) return@IconButton
+                            val name = payload?.first ?: tooLarge?.name ?: return@IconButton
+                            saveLauncher.launch(name)
                         },
-                        enabled = payload != null,
+                        enabled = canTransfer && !transferInProgress,
                     ) {
-                        Icon(Icons.Filled.Download, contentDescription = "Save a copy")
+                        Icon(
+                            Icons.Filled.Download,
+                            contentDescription = if (tooLarge != null) "Download large file" else "Save a copy",
+                        )
                     }
                 },
             )
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
+            if (transferInProgress) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+            }
             when (state) {
                 is FileUiState.Loading -> LoadingBox(label = "Loading file…")
                 is FileUiState.Error -> Column(
@@ -191,7 +247,7 @@ fun FileScreen(
                 is FileUiState.Markdown -> Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scrollState)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     MarkdownView(
@@ -199,6 +255,12 @@ fun FileScreen(
                         currentPath = state.path,
                         loadImage = loadFile,
                         onOpenInternal = onOpenFile,
+                        onScrollToOffset = { y ->
+                            val topPadding = with(density) { 8.dp.roundToPx() }
+                            scope.launch {
+                                scrollState.animateScrollTo((topPadding + y).coerceAtLeast(0))
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(28.dp))
@@ -225,9 +287,60 @@ fun FileScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                is FileUiState.TooLarge -> Column(
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("Large file", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        buildString {
+                            append(state.name)
+                            state.size?.let { append(" · "); append(FileTypes.formatSize(it)) }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "This file is larger than 8 MB, so it is not loaded into memory for preview. " +
+                            "Use the share or download action to stream the original file to another app or a document.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (transferInProgress) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                            Text("Streaming file…", modifier = Modifier.padding(start = 10.dp))
+                        }
+                    }
+                    Button(
+                        onClick = { if (!transferInProgress) saveLauncher.launch(state.name) },
+                        enabled = !transferInProgress,
+                    ) {
+                        Text("Download file")
+                    }
+                }
             }
         }
     }
+}
+
+private fun safeShareName(name: String): String =
+    name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "file" }
+
+private fun writeShareCache(context: Context, name: String, bytes: ByteArray): Uri {
+    val dir = File(context.cacheDir, "shares").apply { mkdirs() }
+    val file = File(dir, safeShareName(name))
+    file.writeBytes(bytes)
+    return FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
+}
+
+private fun launchShare(context: Context, name: String, mime: String, uri: Uri): Result<Unit> = runCatching {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Share $name"))
 }
 
 @Composable
@@ -287,5 +400,6 @@ private fun FileUiState.displayName(path: String): String = when (this) {
     is FileUiState.Code -> name
     is FileUiState.Image -> name
     is FileUiState.Binary -> name
+    is FileUiState.TooLarge -> name
     else -> FileTypes.name(path)
 }

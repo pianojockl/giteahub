@@ -53,16 +53,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.pianojockl.giteahub.data.model.Favorite
+import org.pianojockl.giteahub.data.model.FileSortField
+import org.pianojockl.giteahub.data.model.SortDirection
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ForgeBadge
+import org.pianojockl.giteahub.ui.components.SortMenuButton
 import org.pianojockl.giteahub.ui.relativeTime
 
 @Composable
 fun FavoritesScreen(
     favorites: List<Favorite>,
+    sortField: FileSortField,
+    sortDirection: SortDirection,
     refreshing: Boolean,
     message: String?,
     removed: String?,
+    onSortFieldChange: (FileSortField) -> Unit,
+    onSortDirectionChange: (SortDirection) -> Unit,
     onRefreshStale: () -> Unit,
     onRefresh: () -> Unit,
     onAdd: () -> Unit,
@@ -101,7 +108,7 @@ fun FavoritesScreen(
                         Text("GiteaHub", fontWeight = FontWeight.SemiBold)
                         if (favorites.isNotEmpty()) {
                             Text(
-                                "Latest commit first · ${favorites.size} repositories",
+                                if (favorites.size == 1) "1 repository" else "${favorites.size} repositories",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -139,6 +146,19 @@ fun FavoritesScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            if (favorites.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SortMenuButton(
+                        field = sortField,
+                        direction = sortDirection,
+                        onFieldChange = onSortFieldChange,
+                        onDirectionChange = onSortDirectionChange,
+                    )
+                }
+            }
             if (refreshing) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
             }
@@ -162,7 +182,7 @@ fun FavoritesScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(favorites, key = { it.id }) { favorite ->

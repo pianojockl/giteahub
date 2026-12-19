@@ -290,4 +290,50 @@ class ForgeApiTest {
             server.takeRequest().path,
         )
     }
+    @Test
+    fun githubGraphqlBatchesPathDatesForSignedInAccounts() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"data":{"repository":{"object":{"__typename":"Commit","p0":{"nodes":[{"committedDate":"2026-12-18T12:00:00Z"}]},"p1":{"nodes":[]}}}}}""",
+            ),
+        )
+        val api = GitHubApi(client, "tok", apiBase())
+        val dates = api.getPathsLastModified(ref, "main", listOf("README.md", "docs"))
+        assertEquals(1_797_595_200_000L, dates?.get("README.md"))
+        assertTrue(dates != null && dates.containsKey("docs") && dates["docs"] == null)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/graphql", request.path)
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("object(expression: \"main\")"))
+        assertTrue(body.contains("history(first: 1, path: \"README.md\")"))
+        assertTrue(body.contains("history(first: 1, path: \"docs\")"))
+        assertEquals("Bearer tok", request.getHeader("Authorization"))
+
+        // Without a token the batched lookup is not attempted; callers use cached REST lookups.
+        assertEquals(null, GitHubApi(client, null, apiBase()).getPathsLastModified(ref, "main", listOf("README.md")))
+    }
+
+    @Test
+    fun githubStreamsLargeFileWithoutBufferLimit() = runBlocking {
+        server.enqueue(MockResponse().setBody("streamed-body"))
+        val api = GitHubApi(client, "tok", apiBase())
+        var received = ""
+        api.streamFile(ref, "main", "assets/big.bin") { input -> received = String(input.readBytes()) }
+        assertEquals("streamed-body", received)
+        val request = server.takeRequest()
+        assertEquals("/repos/owner/repo/contents/assets/big.bin?ref=main", request.path)
+        assertEquals("application/vnd.github.raw+json", request.getHeader("Accept"))
+    }
+
+    @Test
+    fun githubReportsTooLargePreviewWithoutReadingBody() = runBlocking {
+        val huge = ForgeLimits.MAX_RESPONSE_BYTES + 1L
+        server.enqueue(MockResponse().setBody("tiny").setHeader("Content-Length", huge.toString()))
+        val api = GitHubApi(client, "tok", apiBase())
+        val error = runCatching { api.getFileBytes(ref, "main", "assets/huge.bin") }.exceptionOrNull()
+        assertTrue(error is FileTooLargeException)
+        assertEquals(huge, (error as FileTooLargeException).fileSize)
+    }
+
 }

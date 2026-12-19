@@ -2,6 +2,7 @@ package org.pianojockl.giteahub.data.db
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
@@ -49,4 +50,46 @@ interface AccountDao {
 
     @Query("DELETE FROM accounts WHERE id = :id")
     suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface CacheDao {
+    @Query("SELECT * FROM directory_cache WHERE favoriteId = :favoriteId AND ref = :ref AND path = :path")
+    suspend fun getDirectory(favoriteId: Long, ref: String, path: String): DirectoryCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putDirectory(entry: DirectoryCacheEntity)
+
+    @Query("DELETE FROM directory_cache WHERE favoriteId = :favoriteId")
+    suspend fun deleteDirectoriesForFavorite(favoriteId: Long)
+
+    @Query("SELECT * FROM path_dates WHERE favoriteId = :favoriteId AND ref = :ref AND path IN (:paths)")
+    suspend fun getPathDates(favoriteId: Long, ref: String, paths: List<String>): List<PathDateEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putPathDates(dates: List<PathDateEntity>)
+
+    @Query("DELETE FROM path_dates WHERE favoriteId = :favoriteId")
+    suspend fun deletePathDatesForFavorite(favoriteId: Long)
+
+    @Query("SELECT * FROM file_cache WHERE favoriteId = :favoriteId AND ref = :ref AND path = :path")
+    suspend fun getFile(favoriteId: Long, ref: String, path: String): FileCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putFile(entry: FileCacheEntity)
+
+    @Query(
+        "UPDATE file_cache SET lastAccessedAt = :accessedAt " +
+            "WHERE favoriteId = :favoriteId AND ref = :ref AND path = :path",
+    )
+    suspend fun touchFile(favoriteId: Long, ref: String, path: String, accessedAt: Long)
+
+    @Query("SELECT * FROM file_cache ORDER BY lastAccessedAt ASC")
+    suspend fun allFiles(): List<FileCacheEntity>
+
+    @Query("DELETE FROM file_cache WHERE favoriteId = :favoriteId AND ref = :ref AND path = :path")
+    suspend fun deleteFile(favoriteId: Long, ref: String, path: String)
+
+    @Query("DELETE FROM file_cache WHERE favoriteId = :favoriteId")
+    suspend fun deleteFilesForFavorite(favoriteId: Long)
 }

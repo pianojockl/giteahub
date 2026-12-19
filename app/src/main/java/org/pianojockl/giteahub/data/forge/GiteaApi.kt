@@ -13,6 +13,7 @@ import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.RepoInfo
 import org.pianojockl.giteahub.data.model.RepoRef
 import okhttp3.OkHttpClient
+import java.io.InputStream
 
 internal class GiteaApi(
     client: OkHttpClient,
@@ -48,6 +49,7 @@ internal class GiteaApi(
             htmlUrl = obj.str("html_url") ?: "$webBase/${ref.owner}/${ref.repo}",
             updatedAt = parseDate(obj.str("updated_at")) ?: parseDate(obj.str("created_at")),
             isPrivate = obj.bool("private"),
+            sizeKb = obj.long("size") ?: 0L,
         )
     }
 
@@ -78,6 +80,13 @@ internal class GiteaApi(
         return parseCommitElement(first)?.date
     }
 
+    /** Gitea has no batched history query, so the caller uses cached per-path REST lookups. */
+    override suspend fun getPathsLastModified(
+        ref: RepoRef,
+        refName: String,
+        paths: List<String>,
+    ): Map<String, Long?>? = null
+
     override suspend fun listDirectory(ref: RepoRef, refName: String, path: String): List<RepoEntry> {
         val pathPart = if (path.isBlank()) "" else "/${encPath(path)}"
         val element = http.getJson("${repoUrl(ref)}/contents$pathPart?ref=${enc(refName)}")
@@ -102,6 +111,15 @@ internal class GiteaApi(
             "*/*",
         )
         return FilePayload(path = path, bytes = result.bytes, contentType = result.contentType)
+    }
+
+    override suspend fun streamFile(
+        ref: RepoRef,
+        refName: String,
+        path: String,
+        sink: (InputStream) -> Unit,
+    ) {
+        http.stream("${repoUrl(ref)}/raw/${encPath(path)}?ref=${enc(refName)}", "*/*", sink)
     }
 
     override suspend fun listStarred(): List<RepoCandidate> =

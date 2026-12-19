@@ -28,6 +28,16 @@ class SettingsRepository(context: Context) {
     )
     val sortDirection: StateFlow<SortDirection> = _sortDirection.asStateFlow()
 
+    private val _repoSortField = MutableStateFlow(
+        FileSortField.fromStorage(prefs.getString(KEY_REPO_SORT_FIELD, null), FileSortField.LAST_MODIFIED),
+    )
+    val repoSortField: StateFlow<FileSortField> = _repoSortField.asStateFlow()
+
+    private val _repoSortDirection = MutableStateFlow(
+        SortDirection.fromStorage(prefs.getString(KEY_REPO_SORT_DIRECTION, null), SortDirection.DESCENDING),
+    )
+    val repoSortDirection: StateFlow<SortDirection> = _repoSortDirection.asStateFlow()
+
     fun setThemeMode(mode: AppThemeMode) {
         prefs.edit().putString(KEY_THEME, mode.name).apply()
         _themeMode.value = mode
@@ -48,10 +58,22 @@ class SettingsRepository(context: Context) {
         _sortDirection.value = direction
     }
 
+    fun setRepoSortField(field: FileSortField) {
+        prefs.edit().putString(KEY_REPO_SORT_FIELD, field.name).apply()
+        _repoSortField.value = field
+    }
+
+    fun setRepoSortDirection(direction: SortDirection) {
+        prefs.edit().putString(KEY_REPO_SORT_DIRECTION, direction.name).apply()
+        _repoSortDirection.value = direction
+    }
+
     private companion object {
         const val KEY_THEME = "theme_mode"
         const val KEY_ACCENT = "accent"
         const val KEY_SORT_FIELD = "file_sort_field"
         const val KEY_SORT_DIRECTION = "file_sort_direction"
+        const val KEY_REPO_SORT_FIELD = "repo_sort_field"
+        const val KEY_REPO_SORT_DIRECTION = "repo_sort_direction"
     }
 }

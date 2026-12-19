@@ -140,7 +140,7 @@ class RepoViewModel(
         _entries.value = sortRepoEntries(dated, sort, dates)
     }
 
-    fun loadDirectory(path: String) {
+    fun loadDirectory(path: String, force: Boolean = false) {
         val ref = _currentRef.value
         if (ref.isBlank()) return
         // Request counters prevent a slow earlier response from overwriting a newer directory.
@@ -155,14 +155,16 @@ class RepoViewModel(
         _datesLoading.value = false
         _datesError.value = null
         viewModelScope.launch {
-            val result = runCatching { repositories.listDirectory(favoriteId, path, ref) }
+            val result = runCatching {
+                repositories.listDirectory(favoriteId, path, ref, forceRefresh = force)
+            }
             if (request != dirRequest || ref != _currentRef.value) return@launch
             result
                 .onSuccess {
                     rawEntries = it
                     _loading.value = false
                     publishEntries()
-                    if (sortField.value == FileSortField.LAST_MODIFIED) ensureDates()
+                    if (sortField.value == FileSortField.LAST_MODIFIED) ensureDates(force = force)
                 }
                 .onFailure {
                     _loading.value = false
@@ -171,7 +173,7 @@ class RepoViewModel(
         }
     }
 
-    private fun ensureDates() {
+    private fun ensureDates(force: Boolean = false) {
         val ref = _currentRef.value
         val path = _path.value
         if (ref.isBlank() || rawEntries.isEmpty()) return
@@ -191,7 +193,9 @@ class RepoViewModel(
         entryDates = emptyMap()
         publishEntries()
         viewModelScope.launch {
-            val result = runCatching { repositories.entryDates(favoriteId, ref, entriesSnapshot) }
+            val result = runCatching {
+                repositories.entryDates(favoriteId, ref, entriesSnapshot, forceRefresh = force)
+            }
             if (request != datesRequest || key != "${_currentRef.value}|${_path.value}") return@launch
             result
                 .onSuccess {
@@ -216,18 +220,18 @@ class RepoViewModel(
     fun refresh() {
         dateCache.clear()
         historyRef = null
-        loadDirectory(_path.value)
-        loadReadme()
+        loadDirectory(_path.value, force = true)
+        loadReadme(force = true)
         if (_tab.value == 2) loadCommits(reset = true)
     }
 
-    fun loadReadme() {
+    fun loadReadme(force: Boolean = false) {
         val ref = _currentRef.value
         if (ref.isBlank()) return
         val request = ++readmeRequest
         _readme.value = ReadmeState(loading = true)
         viewModelScope.launch {
-            val result = runCatching { repositories.findReadme(favoriteId, ref) }
+            val result = runCatching { repositories.findReadme(favoriteId, ref, forceRefresh = force) }
             if (request != readmeRequest || ref != _currentRef.value) return@launch
             result
                 .onSuccess { readme ->

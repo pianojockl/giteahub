@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.pianojockl.giteahub.data.FileTypes
 import org.pianojockl.giteahub.data.RepositoryStore
+import org.pianojockl.giteahub.data.forge.FileTooLargeException
 import org.pianojockl.giteahub.data.friendlyMessage
 
 sealed interface FileUiState {
@@ -26,6 +27,14 @@ sealed interface FileUiState {
     ) : FileUiState
     data class Image(val path: String, val name: String, val bytes: ByteArray, val mime: String) : FileUiState
     data class Binary(val path: String, val name: String, val bytes: ByteArray, val size: Long) : FileUiState
+
+    /** Above the in-memory preview cap; the original can still be streamed to disk. */
+    data class TooLarge(
+        val path: String,
+        val name: String,
+        val size: Long?,
+        val mime: String,
+    ) : FileUiState
 }
 
 class FileViewModel(
@@ -42,14 +51,29 @@ class FileViewModel(
         load()
     }
 
-    fun load() {
+    /** Loads from the preview cache when possible; [force] bypasses cache freshness. */
+    fun load(force: Boolean = false) {
         _state.value = FileUiState.Loading
         viewModelScope.launch {
             val result = runCatching {
-                val payload = repositories.readFile(favoriteId, path, ref)
+                val payload = repositories.readFile(favoriteId, path, ref, forceRefresh = force)
                 withContext(Dispatchers.Default) { classify(payload.path, payload.bytes) }
             }
-            _state.value = result.getOrElse { FileUiState.Error(friendlyMessage(it)) }
+            _state.value = result.getOrElse { error ->
+                val tooLarge = generateSequence(error) { it.cause }
+                    .filterIsInstance<FileTooLargeException>()
+                    .firstOrNull()
+                if (tooLarge != null) {
+                    FileUiState.TooLarge(
+                        path = path,
+                        name = FileTypes.name(path),
+                        size = tooLarge.fileSize,
+                        mime = FileTypes.displayMime(path),
+                    )
+                } else {
+                    FileUiState.Error(friendlyMessage(error))
+                }
+            }
         }
     }
 

@@ -10,8 +10,8 @@ enum class FileSortField(val label: String) {
     ;
 
     companion object {
-        fun fromStorage(value: String?): FileSortField =
-            entries.firstOrNull { it.name == value } ?: NAME
+        fun fromStorage(value: String?, default: FileSortField = NAME): FileSortField =
+            entries.firstOrNull { it.name == value } ?: default
     }
 }
 
@@ -24,8 +24,8 @@ enum class SortDirection(val label: String) {
     fun reversed(): SortDirection = if (this == ASCENDING) DESCENDING else ASCENDING
 
     companion object {
-        fun fromStorage(value: String?): SortDirection =
-            entries.firstOrNull { it.name == value } ?: ASCENDING
+        fun fromStorage(value: String?, default: SortDirection = ASCENDING): SortDirection =
+            entries.firstOrNull { it.name == value } ?: default
     }
 }
 

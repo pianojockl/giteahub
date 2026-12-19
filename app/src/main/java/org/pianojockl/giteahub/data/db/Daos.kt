@@ -45,6 +45,9 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE id = :id")
     suspend fun getById(id: Long): AccountEntity?
 
+    @Query("SELECT * FROM accounts WHERE kind = :kind AND serverUrl = :serverUrl ORDER BY id LIMIT 1")
+    suspend fun findMatching(kind: String, serverUrl: String): AccountEntity?
+
     @Insert
     suspend fun insert(account: AccountEntity): Long
 

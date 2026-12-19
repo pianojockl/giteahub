@@ -459,7 +459,16 @@ class RepositoryStore(
 
     private suspend fun apiFor(favorite: FavoriteEntity): ForgeApi {
         val kind = ForgeKind.fromName(favorite.kind)
-        val accountId = favorite.accountId ?: return apiFactory.create(kind, favorite.serverUrl, null)
+        val accountId = favorite.accountId
+        if (accountId == null) {
+            // Public favorites automatically use a connected account for the same forge
+            // and server: this raises GitHub's rate limit and enables batched GraphQL dates.
+            val matching = database.accountDao().findMatching(kind.name, favorite.serverUrl)
+            val token = matching?.let { entity ->
+                runCatching { CredentialCipher.decrypt(entity.encryptedToken) }.getOrNull()
+            }
+            return apiFactory.create(kind, favorite.serverUrl, token)
+        }
         val entity = database.accountDao().getById(accountId)
             ?: throw ForgeException(
                 null,

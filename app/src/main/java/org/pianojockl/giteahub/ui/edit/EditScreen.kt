@@ -94,7 +94,11 @@ fun EditScreen(
         viewModel.persistDraftNow()
         onBack()
     }
-    BackHandler(onBack = leave)
+    val committing = (state as? EditUiState.Ready)?.committing == true
+    BackHandler {
+        // Do not cancel an in-flight commit by leaving the screen.
+        if (!committing) leave()
+    }
 
     val readyForDialog = state as? EditUiState.Ready
     if (showBranchDialog && readyForDialog != null) {
@@ -178,7 +182,7 @@ fun EditScreen(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
                 navigationIcon = {
-                    IconButton(onClick = leave) {
+                    IconButton(onClick = leave, enabled = !committing) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back without committing")
                     }
                 },

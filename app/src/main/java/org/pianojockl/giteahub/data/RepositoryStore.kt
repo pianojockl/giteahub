@@ -753,7 +753,7 @@ class RepositoryStore(
             cacheDao.deletePathDatesForFavorite(favoriteId)
             cacheDao.deleteFilesForFavorite(favoriteId)
             cacheDao.deleteCommitPagesForFavorite(favoriteId)
-            cacheDao.deleteCommitDetailsForFavorite(favoriteId)
+            // Cached commit details are immutable per SHA and stay valid for offline History.
             favoriteDao.update(
                 favorite.copy(
                     lastCommitAt = System.currentTimeMillis(),

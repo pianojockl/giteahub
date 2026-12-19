@@ -145,10 +145,24 @@ class RepositoryStore(
         return try {
             val api = apiFor(favorite)
             val ref = favorite.toRef()
-            val commit = api.getLatestCommit(ref, favorite.defaultBranch)
+            // Tolerate a metadata failure: the commit lookup below still decides success.
+            val info = runCatching { api.getRepository(ref) }.getOrNull()
+            val branch = info?.defaultBranch ?: favorite.defaultBranch
+            val commit = api.getLatestCommit(ref, branch)
             val now = System.currentTimeMillis()
-            val updated = if (commit != null) {
+            val withMetadata = if (info != null) {
                 favorite.copy(
+                    description = info.description,
+                    defaultBranch = branch,
+                    htmlUrl = info.htmlUrl,
+                    updatedAt = info.updatedAt ?: favorite.updatedAt,
+                    sizeKb = info.sizeKb,
+                )
+            } else {
+                favorite.copy(defaultBranch = branch)
+            }
+            val updated = if (commit != null) {
+                withMetadata.copy(
                     lastCommitAt = commit.date,
                     lastCommitSha = commit.sha,
                     lastCommitTitle = commit.title,
@@ -157,7 +171,7 @@ class RepositoryStore(
                     lastError = null,
                 )
             } else {
-                favorite.copy(fetchedAt = now, lastError = null)
+                withMetadata.copy(fetchedAt = now, lastError = null)
             }
             favoriteDao.update(updated)
             null

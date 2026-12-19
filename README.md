@@ -56,6 +56,7 @@ Unauthenticated GitHub access remains limited to 60 requests/hour, so a GitHub a
 
 - Sorting by **Last modified** must fetch a commit date for directory entries that are not cached. On the first visit with many uncached entries the forge rate limit may leave some dates unavailable; entries without a date are placed at the end.
 - This version only previews files up to 8 MB in memory; larger files can be downloaded/shared but not viewed in-app. Commit diffs are capped at 8 MB and very large patches may be omitted by the forge.
+- Favorites created before 0.3.0 did not store their size; selecting **Size** sorting (or refreshing favorites) fetches that metadata automatically.
 - Heading anchors scroll within the currently open Markdown document. A link to an anchor in a different file opens that file, but does not jump to the heading yet.
 - Private-repository images whose URL is external to the forge are fetched without credentials, as browsers do; relative repository images use the account token.
 - Tokens are entered manually. Browser OAuth is not implemented yet.

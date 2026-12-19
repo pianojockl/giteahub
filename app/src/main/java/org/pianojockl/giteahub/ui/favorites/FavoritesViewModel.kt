@@ -43,6 +43,10 @@ class FavoritesViewModel(
 
     fun setSortField(field: FileSortField) {
         settings.setRepoSortField(field)
+        // Older favorites may not have size metadata yet; populate it on demand.
+        if (field == FileSortField.SIZE && favorites.value.any { it.sizeKb == 0L }) {
+            refresh()
+        }
     }
 
     fun setSortDirection(direction: SortDirection) {

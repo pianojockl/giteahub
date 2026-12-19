@@ -2,8 +2,12 @@ package org.pianojockl.giteahub.data.forge
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
+import org.pianojockl.giteahub.data.model.EditCommitResult
+import org.pianojockl.giteahub.data.model.EditableFile
 import org.pianojockl.giteahub.data.model.FilePayload
 import org.pianojockl.giteahub.data.model.RefInfo
 import org.pianojockl.giteahub.data.model.RefKind
@@ -120,6 +124,40 @@ internal class GiteaApi(
         sink: (InputStream) -> Unit,
     ) {
         http.stream("${repoUrl(ref)}/raw/${encPath(path)}?ref=${enc(refName)}", "*/*", sink)
+    }
+
+    override suspend fun streamArchive(ref: RepoRef, refName: String, sink: (InputStream) -> Unit) {
+        http.streamArchive(
+            url = "${repoUrl(ref)}/archive/${encPath(refName)}.zip",
+            accept = "*/*",
+            authHosts = emptySet(),
+            sink = sink,
+        )
+    }
+
+    override suspend fun getFileForEdit(ref: RepoRef, branch: String, path: String): EditableFile {
+        val obj = http.getJson("${repoUrl(ref)}/contents/${encPath(path)}?ref=${enc(branch)}").asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected file response from the Gitea server.")
+        return parseEditableFile(obj, branch, path)
+    }
+
+    override suspend fun putFile(
+        ref: RepoRef,
+        branch: String,
+        path: String,
+        contentBase64: String,
+        sha: String,
+        message: String,
+    ): EditCommitResult {
+        val body = buildJsonObject {
+            put("message", message)
+            put("content", contentBase64)
+            put("sha", sha)
+            put("branch", branch)
+        }.toString()
+        val response = http.putJson("${repoUrl(ref)}/contents/${encPath(path)}", body).asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected response from the Gitea server while committing.")
+        return parseEditCommitResponse(response)
     }
 
     override suspend fun listStarred(): List<RepoCandidate> =

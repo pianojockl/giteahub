@@ -10,29 +10,43 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.pianojockl.giteahub.data.cache.CommitCacheCodec
 import org.pianojockl.giteahub.data.cache.DirectoryCacheCodec
+import org.pianojockl.giteahub.data.db.CommitCacheEntity
+import org.pianojockl.giteahub.data.db.CommitDetailCacheEntity
 import org.pianojockl.giteahub.data.db.DirectoryCacheEntity
+import org.pianojockl.giteahub.data.db.EditDraftEntity
 import org.pianojockl.giteahub.data.db.FavoriteDao
 import org.pianojockl.giteahub.data.db.FavoriteEntity
 import org.pianojockl.giteahub.data.db.FileCacheEntity
 import org.pianojockl.giteahub.data.db.GiteaHubDatabase
 import org.pianojockl.giteahub.data.db.PathDateEntity
+import org.pianojockl.giteahub.data.forge.EditLimits
+import org.pianojockl.giteahub.data.forge.FileTooLargeException
 import org.pianojockl.giteahub.data.forge.ForgeApi
 import org.pianojockl.giteahub.data.forge.ForgeApiFactory
 import org.pianojockl.giteahub.data.forge.ForgeException
 import org.pianojockl.giteahub.data.forge.ForgeLimits
+import org.pianojockl.giteahub.data.forge.encodeBase64Utf8
 import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
+import org.pianojockl.giteahub.data.model.EditCommitResult
+import org.pianojockl.giteahub.data.model.EditDraft
+import org.pianojockl.giteahub.data.model.EditableFile
 import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.FilePayload
 import org.pianojockl.giteahub.data.model.FileSortField
 import org.pianojockl.giteahub.data.model.ForgeKind
+import org.pianojockl.giteahub.data.model.OfflineStatus
 import org.pianojockl.giteahub.data.model.RefInfo
+import org.pianojockl.giteahub.data.model.RefKind
 import org.pianojockl.giteahub.data.model.RefSet
 import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.RepoRef
 import org.pianojockl.giteahub.data.model.SortDirection
+import org.pianojockl.giteahub.data.offline.OfflineStore
+import org.pianojockl.giteahub.data.offline.SnapshotFile
 import org.pianojockl.giteahub.data.settings.CredentialCipher
 import java.io.InputStream
 import java.util.Locale
@@ -42,14 +56,17 @@ data class EntryDatesResult(
     val error: String?,
 )
 
-/** Local favorites, persistent caches and every read operation against the forges. */
+/** Local favorites, persistent caches, offline snapshots and all forge reads/writes. */
 class RepositoryStore(
     private val database: GiteaHubDatabase,
     private val accounts: AccountRepository,
     private val apiFactory: ForgeApiFactory,
+    private val offline: OfflineStore,
 ) {
     private val favoriteDao: FavoriteDao = database.favoriteDao()
     private val cacheDao = database.cacheDao()
+    private val offlineDao = database.offlineDao()
+    private val draftDao = database.draftDao()
 
     val favorites: Flow<List<Favorite>> = favoriteDao.observeAll().map { list ->
         sortFavorites(list.map { it.toFavorite() })
@@ -112,14 +129,18 @@ class RepositoryStore(
         }
 
     suspend fun removeFavorite(id: Long) = withContext(Dispatchers.IO) {
+        offline.removeSnapshot(id)
         cacheDao.deleteDirectoriesForFavorite(id)
         cacheDao.deletePathDatesForFavorite(id)
         cacheDao.deleteFilesForFavorite(id)
+        cacheDao.deleteCommitPagesForFavorite(id)
+        cacheDao.deleteCommitDetailsForFavorite(id)
+        draftDao.deleteForFavorite(id)
         favoriteDao.deleteById(id)
     }
 
     /**
-     * Refreshes latest-commit metadata for all favorites (or the given IDs).
+     * Refreshes latest-commit and repository metadata for all favorites (or the given IDs).
      * Returns the number of repositories that failed; cached values are kept on failure.
      */
     suspend fun refresh(
@@ -182,9 +203,14 @@ class RepositoryStore(
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Directory listing, file reading and streaming
+    // ---------------------------------------------------------------------
+
     /**
-     * Returns a directory listing. Fresh cache entries (10 minutes) are served without
-     * network traffic; expired cache entries are used as a fallback if the network fails.
+     * Returns a directory listing. Offline, a matching snapshot is used directly.
+     * Online, fresh cache entries (10 minutes) are used; expired cache and snapshot
+     * entries are fallbacks if the network fails.
      */
     suspend fun listDirectory(
         favoriteId: Long,
@@ -192,6 +218,9 @@ class RepositoryStore(
         refName: String,
         forceRefresh: Boolean = false,
     ): List<RepoEntry> = withContext(Dispatchers.IO) {
+        if (!offline.isNetworkAvailable()) {
+            offline.listDirectory(favoriteId, refName, path)?.let { return@withContext it }
+        }
         val now = System.currentTimeMillis()
         val cachedEntity = cacheDao.getDirectory(favoriteId, refName, path)
         val cachedEntries = cachedEntity?.entriesJson?.let { DirectoryCacheCodec.decode(it) }
@@ -217,13 +246,21 @@ class RepositoryStore(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!forceRefresh && cachedEntries != null && canFallbackToStale(e)) cachedEntries else throw e
+            if (!forceRefresh && cachedEntries != null && canFallbackToStale(e)) {
+                cachedEntries
+            } else {
+                if (!forceRefresh) {
+                    offline.listDirectory(favoriteId, refName, path)?.let { return@withContext it }
+                }
+                throw e
+            }
         }
     }
 
     /**
-     * Returns file bytes up to the preview cap. Fresh cache entries (30 minutes) are
-     * served without network traffic; stale cache entries are used if the network fails.
+     * Returns file bytes up to the preview cap. Offline, a matching snapshot file is
+     * used directly. Online, cached files (30 minutes) are used with stale/snapshot
+     * fallback when the network fails.
      */
     suspend fun readFile(
         favoriteId: Long,
@@ -231,6 +268,13 @@ class RepositoryStore(
         refName: String,
         forceRefresh: Boolean = false,
     ): FilePayload = withContext(Dispatchers.IO) {
+        if (!offline.isNetworkAvailable()) {
+            when (val local = offline.readFile(favoriteId, refName, path)) {
+                is SnapshotFile.Found -> return@withContext FilePayload(path, local.bytes, null)
+                is SnapshotFile.TooLarge -> throw FileTooLargeException(local.size, null)
+                SnapshotFile.Missing, null -> Unit
+            }
+        }
         val now = System.currentTimeMillis()
         val cached = cacheDao.getFile(favoriteId, refName, path)
         if (!forceRefresh && cached != null && now - cached.fetchedAt < FILE_TTL_MS) {
@@ -262,6 +306,13 @@ class RepositoryStore(
                 cacheDao.touchFile(favoriteId, refName, path, now)
                 FilePayload(path, cached.bytes, cached.contentType)
             } else {
+                if (!forceRefresh) {
+                    when (val local = offline.readFile(favoriteId, refName, path)) {
+                        is SnapshotFile.Found -> return@withContext FilePayload(path, local.bytes, null)
+                        is SnapshotFile.TooLarge -> throw FileTooLargeException(local.size, null)
+                        SnapshotFile.Missing, null -> Unit
+                    }
+                }
                 throw e
             }
         }
@@ -277,16 +328,30 @@ class RepositoryStore(
         }
     }
 
-    /** Streams a file of any size to [sink] on an IO thread, bypassing the preview cache. */
+    /** Streams a file of any size to [sink]; offline this reads from the snapshot. */
     suspend fun streamFile(
         favoriteId: Long,
         refName: String,
         path: String,
         sink: (InputStream) -> Unit,
     ) = withContext(Dispatchers.IO) {
+        if (!offline.isNetworkAvailable()) {
+            if (offline.streamFile(favoriteId, refName, path, sink)) return@withContext
+        }
         val favorite = favoriteDao.getById(favoriteId)
             ?: throw ForgeException(null, "This favorite no longer exists.")
         apiFor(favorite).streamFile(favorite.toRef(), refName, path, sink)
+    }
+
+    /** Streams a default-branch snapshot archive for WorkManager download. */
+    suspend fun streamArchive(
+        favoriteId: Long,
+        refName: String,
+        sink: (InputStream) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        val favorite = favoriteDao.getById(favoriteId)
+            ?: throw ForgeException(null, "This favorite no longer exists.")
+        apiFor(favorite).streamArchive(favorite.toRef(), refName, sink)
     }
 
     /** Returns the root README, preferring Markdown-named files. */
@@ -304,19 +369,40 @@ class RepositoryStore(
         return match.name to payload.bytes
     }
 
+    // ---------------------------------------------------------------------
+    // Refs, history, commit details and last-modified dates
+    // ---------------------------------------------------------------------
+
     suspend fun listRefs(favoriteId: Long): RefSet = withContext(Dispatchers.IO) {
         val favorite = favoriteDao.getById(favoriteId)
             ?: throw ForgeException(null, "This favorite no longer exists.")
-        val refs = apiFor(favorite).listRefs(favorite.toRef())
-        val branches = refs.branches
-            .distinctBy { it.name }
-            .map { it.copy(isDefault = it.name == favorite.defaultBranch) }
-            .sortedWith(
-                compareByDescending<RefInfo> { it.isDefault }
-                    .thenBy { it.name.lowercase(Locale.ROOT) },
-            )
-        val tags = refs.tags.distinctBy { it.name }.sortedBy { it.name.lowercase(Locale.ROOT) }
-        RefSet(branches = branches, tags = tags)
+        try {
+            val refs = apiFor(favorite).listRefs(favorite.toRef())
+            val branches = refs.branches
+                .distinctBy { it.name }
+                .map { it.copy(isDefault = it.name == favorite.defaultBranch) }
+                .sortedWith(
+                    compareByDescending<RefInfo> { it.isDefault }
+                        .thenBy { it.name.lowercase(Locale.ROOT) },
+                )
+            val tags = refs.tags.distinctBy { it.name }.sortedBy { it.name.lowercase(Locale.ROOT) }
+            RefSet(branches = branches, tags = tags)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val snapshot = offlineDao.get(favoriteId)?.takeIf { it.status == OfflineStatus.READY }
+            if (snapshot != null) {
+                val branch = RefInfo(
+                    name = snapshot.ref,
+                    kind = RefKind.BRANCH,
+                    sha = snapshot.commitSha.orEmpty(),
+                    isDefault = snapshot.ref == favorite.defaultBranch,
+                )
+                RefSet(branches = listOf(branch), tags = emptyList())
+            } else {
+                throw e
+            }
+        }
     }
 
     suspend fun listCommits(
@@ -325,16 +411,118 @@ class RepositoryStore(
         page: Int,
         perPage: Int = ForgeLimits.COMMITS_PER_PAGE,
     ): List<CommitInfo> = withContext(Dispatchers.IO) {
-        val favorite = favoriteDao.getById(favoriteId)
-            ?: throw ForgeException(null, "This favorite no longer exists.")
-        apiFor(favorite).listCommits(favorite.toRef(), refName, page, perPage)
+        val now = System.currentTimeMillis()
+        val cached = cacheDao.getCommitPage(favoriteId, refName, page)
+        val cachedList = cached?.commitsJson?.let { CommitCacheCodec.decodeCommits(it) }
+        if (perPage == ForgeLimits.COMMITS_PER_PAGE && cached != null && cachedList != null &&
+            now - cached.fetchedAt < COMMIT_TTL_MS
+        ) {
+            return@withContext cachedList
+        }
+        try {
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            val commits = apiFor(favorite).listCommits(favorite.toRef(), refName, page, perPage)
+            if (perPage == ForgeLimits.COMMITS_PER_PAGE) {
+                cacheDao.putCommitPage(
+                    CommitCacheEntity(
+                        favoriteId = favoriteId,
+                        ref = refName,
+                        page = page,
+                        commitsJson = CommitCacheCodec.encodeCommits(commits),
+                        fetchedAt = now,
+                    ),
+                )
+            }
+            commits
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (cachedList != null) {
+                cachedList
+            } else {
+                val snapshot = offlineDao.get(favoriteId)?.takeIf { it.status == OfflineStatus.READY }
+                if (snapshot != null) {
+                    if (snapshot.ref == refName) {
+                        throw ForgeException(
+                            null,
+                            "This commit page is not cached for offline use. Load more history once while online.",
+                        )
+                    } else {
+                        throw ForgeException(
+                            null,
+                            "Offline history is only stored for the snapshot revision (${snapshot.ref}).",
+                        )
+                    }
+                }
+                throw e
+            }
+        }
     }
+
+    /** Prefetches and caches the newest [pages] of commit history for offline History. */
+    suspend fun prefetchCommits(favoriteId: Long, refName: String, pages: Int) =
+        withContext(Dispatchers.IO) {
+            val favorite = favoriteDao.getById(favoriteId) ?: return@withContext
+            val api = apiFor(favorite)
+            val ref = favorite.toRef()
+            val fetched = mutableListOf<Pair<Int, List<CommitInfo>>>()
+            for (page in 1..pages) {
+                val commits = api.listCommits(ref, refName, page, ForgeLimits.COMMITS_PER_PAGE)
+                fetched += page to commits
+                if (commits.size < ForgeLimits.COMMITS_PER_PAGE) break
+            }
+            val now = System.currentTimeMillis()
+            cacheDao.deleteCommitPagesForFavorite(favoriteId)
+            fetched.forEach { (page, commits) ->
+                cacheDao.putCommitPage(
+                    CommitCacheEntity(
+                        favoriteId = favoriteId,
+                        ref = refName,
+                        page = page,
+                        commitsJson = CommitCacheCodec.encodeCommits(commits),
+                        fetchedAt = now,
+                    ),
+                )
+            }
+        }
 
     suspend fun getCommitDetail(favoriteId: Long, sha: String): CommitDetail =
         withContext(Dispatchers.IO) {
+            val cached = cacheDao.getCommitDetail(favoriteId, sha)
+            val cachedDetail = cached?.detailJson?.let { CommitCacheCodec.decodeCommitDetail(it) }
+            if (cachedDetail != null) return@withContext cachedDetail
+            try {
+                val favorite = favoriteDao.getById(favoriteId)
+                    ?: throw ForgeException(null, "This favorite no longer exists.")
+                val detail = apiFor(favorite).getCommit(favorite.toRef(), sha)
+                cacheDao.putCommitDetail(
+                    CommitDetailCacheEntity(
+                        favoriteId = favoriteId,
+                        sha = sha,
+                        detailJson = CommitCacheCodec.encodeCommitDetail(detail),
+                        fetchedAt = System.currentTimeMillis(),
+                    ),
+                )
+                detail
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (offlineDao.get(favoriteId)?.status == OfflineStatus.READY) {
+                    throw ForgeException(
+                        null,
+                        "This commit diff is not cached yet. Open it once while online to read it offline.",
+                    )
+                }
+                throw e
+            }
+        }
+
+    suspend fun latestCommit(favoriteId: Long, refName: String): CommitInfo? =
+        withContext(Dispatchers.IO) {
             val favorite = favoriteDao.getById(favoriteId)
                 ?: throw ForgeException(null, "This favorite no longer exists.")
-            apiFor(favorite).getCommit(favorite.toRef(), sha)
+            apiFor(favorite).getLatestCommit(favorite.toRef(), refName)
         }
 
     /**
@@ -354,6 +542,18 @@ class RepositoryStore(
         val cachedByPath = mutableMapOf<String, PathDateEntity>()
         for (chunk in entries.map { it.path }.distinct().chunked(400)) {
             cacheDao.getPathDates(favoriteId, refName, chunk).forEach { cachedByPath[it.path] = it }
+        }
+
+        if (!offline.isNetworkAvailable()) {
+            val local = offline.entryDates(favoriteId, refName, entries)
+            if (local != null) {
+                val merged = mutableMapOf<String, Long>()
+                for (entry in entries) {
+                    cachedByPath[entry.path]?.lastModifiedAt?.let { merged[entry.path] = it }
+                        ?: local[entry.path]?.let { merged[entry.path] = it }
+                }
+                return@withContext EntryDatesResult(merged, null)
+            }
         }
 
         val dates = mutableMapOf<String, Long>()
@@ -441,6 +641,10 @@ class RepositoryStore(
         EntryDatesResult(dates, error)
     }
 
+    // ---------------------------------------------------------------------
+    // Account repository lists
+    // ---------------------------------------------------------------------
+
     suspend fun importStars(accountId: Long): Result<List<RepoCandidate>> =
         importCandidates(accountId) { api -> api.listStarred() }
 
@@ -470,6 +674,128 @@ class RepositoryStore(
             favoriteDao.getByKey(repoKey(parsed.kind, parsed.serverUrl, parsed.owner, parsed.repo)) != null
         }.getOrDefault(false)
     }
+
+    // ---------------------------------------------------------------------
+    // Opt-in editing (write token, drafts, conflict-safe commit)
+    // ---------------------------------------------------------------------
+
+    /** True when the favorite's account has an opt-in write token configured. */
+    suspend fun canEdit(favoriteId: Long): Boolean = withContext(Dispatchers.IO) {
+        val favorite = favoriteDao.getById(favoriteId) ?: return@withContext false
+        val account = accountForFavorite(favorite) ?: return@withContext false
+        accounts.writeTokenFor(account.id) != null
+    }
+
+    private suspend fun accountForFavorite(favorite: FavoriteEntity) =
+        favorite.accountId?.let { database.accountDao().getById(it) }
+            ?: database.accountDao().findMatching(favorite.kind, favorite.serverUrl)
+
+    private suspend fun writeApiFor(favorite: FavoriteEntity): ForgeApi {
+        val account = accountForFavorite(favorite)
+            ?: throw ForgeException(
+                null,
+                "Add an account for this server and enable editing with a write token first.",
+            )
+        val writeToken = accounts.writeTokenFor(account.id)
+            ?: throw ForgeException(
+                null,
+                "Editing is not enabled for @${account.username}. Add a write token under Accounts first.",
+            )
+        return apiFactory.create(ForgeKind.fromName(favorite.kind), favorite.serverUrl, writeToken)
+    }
+
+    /** Fetches the latest file content and blob SHA from the forge for editing [branch]. */
+    suspend fun getFileForEdit(favoriteId: Long, branch: String, path: String): EditableFile =
+        withContext(Dispatchers.IO) {
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            writeApiFor(favorite).getFileForEdit(favorite.toRef(), branch, path)
+        }
+
+    /**
+     * Commits an edit using the blob SHA the edit was based on. Forges reject a stale
+     * SHA, so concurrent remote changes surface as conflicts instead of being overwritten.
+     */
+    suspend fun commitFileEdit(
+        favoriteId: Long,
+        branch: String,
+        path: String,
+        baseSha: String,
+        text: String,
+        message: String,
+    ): Result<EditCommitResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmedMessage = message.trim()
+            require(trimmedMessage.isNotEmpty()) { "Enter a commit message." }
+            require(trimmedMessage.length <= EditLimits.MAX_COMMIT_MESSAGE_CHARS) {
+                "The commit message is too long."
+            }
+            require(text.toByteArray(Charsets.UTF_8).size <= EditLimits.MAX_EDIT_BYTES) {
+                "Files larger than 512 KB cannot be committed from GiteaHub."
+            }
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            val result = writeApiFor(favorite).putFile(
+                ref = favorite.toRef(),
+                branch = branch,
+                path = path,
+                contentBase64 = encodeBase64Utf8(text),
+                sha = baseSha,
+                message = trimmedMessage,
+            )
+            draftDao.delete(favoriteId, branch, path)
+            cacheDao.deleteDirectoriesForFavorite(favoriteId)
+            cacheDao.deletePathDatesForFavorite(favoriteId)
+            cacheDao.deleteFilesForFavorite(favoriteId)
+            cacheDao.deleteCommitPagesForFavorite(favoriteId)
+            cacheDao.deleteCommitDetailsForFavorite(favoriteId)
+            favoriteDao.update(
+                favorite.copy(
+                    lastCommitAt = System.currentTimeMillis(),
+                    lastCommitSha = result.commitSha,
+                    lastCommitTitle = trimmedMessage.lineSequence().first().trim(),
+                    fetchedAt = 0,
+                    lastError = null,
+                ),
+            )
+            result
+        }
+    }
+
+    suspend fun getDraft(favoriteId: Long, branch: String, path: String): EditDraft? =
+        withContext(Dispatchers.IO) {
+            draftDao.get(favoriteId, branch, path)?.let {
+                EditDraft(it.favoriteId, it.branch, it.path, it.baseSha, it.text, it.updatedAt)
+            }
+        }
+
+    suspend fun saveDraft(
+        favoriteId: Long,
+        branch: String,
+        path: String,
+        baseSha: String,
+        text: String,
+    ) = withContext(Dispatchers.IO) {
+        draftDao.put(
+            EditDraftEntity(
+                favoriteId = favoriteId,
+                branch = branch,
+                path = path,
+                baseSha = baseSha,
+                text = text,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun deleteDraft(favoriteId: Long, branch: String, path: String) =
+        withContext(Dispatchers.IO) {
+            draftDao.delete(favoriteId, branch, path)
+        }
+
+    // ---------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------
 
     private suspend fun apiFor(favorite: FavoriteEntity): ForgeApi {
         val kind = ForgeKind.fromName(favorite.kind)
@@ -504,6 +830,7 @@ class RepositoryStore(
         const val STALE_AFTER_MS = 15 * 60 * 1000L
         const val DIRECTORY_TTL_MS = 10 * 60 * 1000L
         const val FILE_TTL_MS = 30 * 60 * 1000L
+        const val COMMIT_TTL_MS = 10 * 60 * 1000L
         const val PATH_DATE_TTL_MS = 7 * 24 * 60 * 60 * 1000L
         const val FILE_CACHE_MAX_BYTES = 64L * 1024 * 1024
 

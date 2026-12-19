@@ -14,6 +14,7 @@ import org.junit.Before
 import org.junit.Test
 import org.pianojockl.giteahub.data.model.ForgeKind
 import org.pianojockl.giteahub.data.model.RepoRef
+import java.util.Base64
 
 class ForgeApiTest {
 
@@ -339,6 +340,78 @@ class ForgeApiTest {
         val error = runCatching { api.getFileBytes(ref, "main", "assets/huge.bin") }.exceptionOrNull()
         assertTrue(error is FileTooLargeException)
         assertEquals(huge, (error as FileTooLargeException).fileSize)
+    }
+
+    @Test
+    fun githubArchiveRedirectsAndEditRoundTrip() = runBlocking {
+        // Archive download: 302 -> follow manually, keep auth on the same/allowed host.
+        server.enqueue(
+            MockResponse().setResponseCode(302).setHeader("Location", server.url("/codeload.zip").toString()),
+        )
+        server.enqueue(MockResponse().setBody("ZIPDATA"))
+        val api = GitHubApi(client, "tok", apiBase())
+        var archive = ""
+        api.streamArchive(ref, "main") { input -> archive = String(input.readBytes()) }
+        assertEquals("ZIPDATA", archive)
+        val archiveRequest = server.takeRequest()
+        assertEquals("/repos/owner/repo/zipball/main", archiveRequest.path)
+        assertEquals("Bearer tok", archiveRequest.getHeader("Authorization"))
+        val redirected = server.takeRequest()
+        assertEquals("/codeload.zip", redirected.path)
+        assertEquals("Bearer tok", redirected.getHeader("Authorization"))
+
+        // Editable file read.
+        val oldContent = Base64.getEncoder().encodeToString("old\n".toByteArray())
+        server.enqueue(
+            MockResponse().setBody(
+                """{"type":"file","sha":"blob-old","size":4,"encoding":"base64","content":"$oldContent"}""",
+            ),
+        )
+        val file = api.getFileForEdit(ref, "main", "docs/a.md")
+        assertEquals("blob-old", file.sha)
+        assertEquals("old\n", file.text)
+        assertEquals("/repos/owner/repo/contents/docs/a.md?ref=main", server.takeRequest().path)
+
+        // Successful commit with content, sha, branch and message.
+        server.enqueue(
+            MockResponse().setBody(
+                """{"content":{"sha":"blob-new"},"commit":{"sha":"commit-new","html_url":"https://github.com/o/r/commit/commit-new"}}""",
+            ),
+        )
+        val result = api.putFile(ref, "main", "docs/a.md", encodeBase64Utf8("new\n"), "blob-old", "Update docs")
+        assertEquals("commit-new", result.commitSha)
+        assertEquals("blob-new", result.contentSha)
+        val putRequest = server.takeRequest()
+        assertEquals("PUT", putRequest.method)
+        assertEquals("/repos/owner/repo/contents/docs/a.md", putRequest.path)
+        val putBody = forgeJson.parseToJsonElement(putRequest.body.readUtf8()) as JsonObject
+        assertEquals("main", putBody["branch"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("blob-old", putBody["sha"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("Update docs", putBody["message"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("new\n", String(Base64.getDecoder().decode(putBody["content"]?.jsonPrimitive?.contentOrNull)))
+
+        // Stale SHA -> 409 conflict with a clear message.
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"message":"sha does not match"}"""))
+        val conflict = runCatching {
+            api.putFile(ref, "main", "docs/a.md", encodeBase64Utf8("conflict\n"), "stale-sha", "Conflict")
+        }.exceptionOrNull()
+        assertTrue(conflict is ForgeException)
+        assertEquals(409, (conflict as ForgeException).statusCode)
+        assertTrue(conflict.message.orEmpty().startsWith("Conflict:"))
+        server.takeRequest()
+    }
+
+    @Test
+    fun giteaArchiveUsesArchiveEndpoint() = runBlocking {
+        server.enqueue(MockResponse().setBody("GITEAZIP"))
+        val api = GiteaApi(client, server.url("/").toString().trimEnd('/'), "gitea-token")
+        val giteaRef = ref.copy(kind = ForgeKind.GITEA)
+        var archive = ""
+        api.streamArchive(giteaRef, "main") { input -> archive = String(input.readBytes()) }
+        assertEquals("GITEAZIP", archive)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/repos/owner/repo/archive/main.zip", request.path)
+        assertEquals("token gitea-token", request.getHeader("Authorization"))
     }
 
 }

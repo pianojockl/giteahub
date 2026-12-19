@@ -102,6 +102,57 @@ data class Account(
     val kind: ForgeKind,
     val serverUrl: String,
     val username: String,
+    /** True when an opt-in write token is stored for this account. */
+    val canWrite: Boolean = false,
+)
+
+object OfflineStatus {
+    const val PENDING = "PENDING"
+    const val READY = "READY"
+    const val FAILED = "FAILED"
+}
+
+/** State of an offline snapshot of a favorite's default branch. */
+data class OfflineSnapshot(
+    val favoriteId: Long,
+    val ref: String,
+    val status: String,
+    val downloading: Boolean,
+    val commitSha: String?,
+    val commitAt: Long?,
+    val downloadedAt: Long?,
+    val sizeBytes: Long,
+    val fileCount: Int,
+    val error: String?,
+    val updatedAt: Long,
+) {
+    val isReady: Boolean get() = status == OfflineStatus.READY
+    val isFailed: Boolean get() = status == OfflineStatus.FAILED
+}
+
+/** Result of reading a file for editing; [sha] is the blob SHA needed for a conflict-safe update. */
+data class EditableFile(
+    val branch: String,
+    val path: String,
+    val sha: String,
+    val text: String,
+)
+
+
+data class EditCommitResult(
+    val commitSha: String,
+    val contentSha: String,
+    val commitUrl: String?,
+)
+
+/** Local, uncommitted draft of a text edit. */
+data class EditDraft(
+    val favoriteId: Long,
+    val branch: String,
+    val path: String,
+    val baseSha: String,
+    val text: String,
+    val updatedAt: Long,
 )
 
 data class Favorite(

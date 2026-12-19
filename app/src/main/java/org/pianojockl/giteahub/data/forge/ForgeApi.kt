@@ -2,6 +2,8 @@ package org.pianojockl.giteahub.data.forge
 
 import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
+import org.pianojockl.giteahub.data.model.EditCommitResult
+import org.pianojockl.giteahub.data.model.EditableFile
 import org.pianojockl.giteahub.data.model.FilePayload
 import org.pianojockl.giteahub.data.model.RefSet
 import org.pianojockl.giteahub.data.model.RepoCandidate
@@ -36,6 +38,26 @@ interface ForgeApi {
     /** Streams raw file bytes into [sink] without an in-memory size limit. */
     suspend fun streamFile(ref: RepoRef, refName: String, path: String, sink: (InputStream) -> Unit)
 
+    /** Streams a zip archive of [refName] (GitHub zipball / Gitea archive) into [sink]. */
+    suspend fun streamArchive(ref: RepoRef, refName: String, sink: (InputStream) -> Unit)
+
+    /** Reads a text file together with its blob SHA for a conflict-safe update. */
+    suspend fun getFileForEdit(ref: RepoRef, branch: String, path: String): EditableFile
+
+    /**
+     * Creates a commit updating [path] on [branch]. [contentBase64] is the new UTF-8
+     * file content; [sha] is the blob SHA the edit was based on and is checked by the
+     * forge so a concurrent remote change is rejected instead of overwritten.
+     */
+    suspend fun putFile(
+        ref: RepoRef,
+        branch: String,
+        path: String,
+        contentBase64: String,
+        sha: String,
+        message: String,
+    ): EditCommitResult
+
     suspend fun listStarred(): List<RepoCandidate>
     suspend fun listAccountRepos(): List<RepoCandidate>
     suspend fun listRefs(ref: RepoRef): RefSet
@@ -49,6 +71,12 @@ interface ForgeApi {
      * has no batch implementation and the caller should use [getPathLastModified].
      */
     suspend fun getPathsLastModified(ref: RepoRef, refName: String, paths: List<String>): Map<String, Long?>?
+}
+
+/** Limits for the opt-in editor. */
+object EditLimits {
+    const val MAX_EDIT_BYTES = 512 * 1024
+    const val MAX_COMMIT_MESSAGE_CHARS = 4000
 }
 
 internal object ForgeLimits {

@@ -25,6 +25,8 @@ import org.pianojockl.giteahub.ui.favorites.FavoritesScreen
 import org.pianojockl.giteahub.ui.favorites.FavoritesViewModel
 import org.pianojockl.giteahub.ui.file.FileScreen
 import org.pianojockl.giteahub.ui.file.FileViewModel
+import org.pianojockl.giteahub.ui.offline.OfflineScreen
+import org.pianojockl.giteahub.ui.offline.OfflineViewModel
 import org.pianojockl.giteahub.ui.repo.RepoScreen
 import org.pianojockl.giteahub.ui.repo.RepoViewModel
 import org.pianojockl.giteahub.ui.settings.SettingsScreen
@@ -34,6 +36,7 @@ private const val ROUTE_FAVORITES = "favorites"
 private const val ROUTE_ADD = "add"
 private const val ROUTE_ACCOUNTS = "accounts"
 private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_OFFLINE = "offline"
 private const val ROUTE_REPO = "repo/{favoriteId}"
 private const val ROUTE_FILE = "file/{favoriteId}/{refToken}/{pathToken}"
 private const val ROUTE_COMMIT = "commit/{favoriteId}/{sha}"
@@ -74,7 +77,9 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
         composable(ROUTE_FAVORITES) {
             val factory = remember(container) {
                 viewModelFactory {
-                    initializer { FavoritesViewModel(container.repositories, container.settings) }
+                    initializer {
+                        FavoritesViewModel(container.repositories, container.settings, container.offline)
+                    }
                 }
             }
             val viewModel: FavoritesViewModel = viewModel(factory = factory)
@@ -84,6 +89,7 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
             val message by viewModel.message.collectAsStateWithLifecycle()
             val removed by viewModel.removed.collectAsStateWithLifecycle()
+            val snapshots by viewModel.snapshots.collectAsStateWithLifecycle()
 
             FavoritesScreen(
                 favorites = favorites,
@@ -99,6 +105,11 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onAdd = { navController.navigate(ROUTE_ADD) },
                 onOpen = { navController.navigate(repoRoute(it.id)) },
                 onRemove = viewModel::remove,
+                snapshots = snapshots,
+                onDownloadOffline = viewModel::downloadOffline,
+                onCancelOffline = viewModel::cancelOffline,
+                onRemoveOffline = viewModel::removeOffline,
+                onOpenOffline = { navController.navigate(ROUTE_OFFLINE) },
                 onOpenAccounts = { navController.navigate(ROUTE_ACCOUNTS) },
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                 onMessageShown = viewModel::dismissMessage,
@@ -182,6 +193,20 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 accent = accent,
                 onThemeMode = viewModel::setThemeMode,
                 onAccent = viewModel::setAccent,
+                onOpenOffline = { navController.navigate(ROUTE_OFFLINE) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(ROUTE_OFFLINE) {
+            val factory = remember(container) {
+                viewModelFactory {
+                    initializer { OfflineViewModel(container.repositories, container.offline) }
+                }
+            }
+            val viewModel: OfflineViewModel = viewModel(factory = factory)
+            OfflineScreen(
+                viewModel = viewModel,
                 onBack = { navController.popBackStack() },
             )
         }

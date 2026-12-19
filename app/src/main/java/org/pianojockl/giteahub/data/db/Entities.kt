@@ -38,6 +38,8 @@ data class AccountEntity(
     val serverUrl: String,
     val username: String,
     val encryptedToken: String,
+    /** Optional opt-in write token, encrypted like the read token. Null means read-only. */
+    val encryptedWriteToken: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
 )
 
@@ -72,4 +74,51 @@ data class FileCacheEntity(
     val size: Long,
     val fetchedAt: Long,
     val lastAccessedAt: Long,
+)
+
+/** Metadata for a downloaded offline snapshot of a favorite's default branch. */
+@Entity(tableName = "offline_snapshots")
+data class OfflineSnapshotEntity(
+    @PrimaryKey val favoriteId: Long,
+    val ref: String,
+    /** PENDING, READY or FAILED. */
+    val status: String,
+    val downloading: Boolean = false,
+    val commitSha: String? = null,
+    val commitAt: Long? = null,
+    val downloadedAt: Long? = null,
+    val sizeBytes: Long = 0,
+    val fileCount: Int = 0,
+    val error: String? = null,
+    val updatedAt: Long = 0,
+)
+
+/** Local draft of an edited file, keyed by favorite, branch and path. */
+@Entity(tableName = "edit_drafts", primaryKeys = ["favoriteId", "branch", "path"])
+data class EditDraftEntity(
+    val favoriteId: Long,
+    val branch: String,
+    val path: String,
+    val baseSha: String,
+    val text: String,
+    val updatedAt: Long,
+)
+
+/** Cached commit-list page for offline History. */
+@Entity(tableName = "commit_cache", primaryKeys = ["favoriteId", "ref", "page"])
+data class CommitCacheEntity(
+    val favoriteId: Long,
+    val ref: String,
+    val page: Int,
+    val commitsJson: String,
+    val fetchedAt: Long,
+)
+
+/** Cached commit detail with patches. Commit details are immutable for a SHA. */
+@Entity(tableName = "commit_detail_cache", primaryKeys = ["favoriteId", "sha"])
+data class CommitDetailCacheEntity(
+    val favoriteId: Long,
+    val sha: String,
+    val detailJson: String,
+    val fetchedAt: Long,
 )

@@ -6,6 +6,7 @@ import org.pianojockl.giteahub.data.AccountRepository
 import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.db.GiteaHubDatabase
 import org.pianojockl.giteahub.data.forge.ForgeApiFactory
+import org.pianojockl.giteahub.data.offline.OfflineStore
 import org.pianojockl.giteahub.data.settings.SettingsRepository
 
 class GiteaHubApp : Application() {
@@ -26,6 +27,7 @@ class AppContainer(context: Context) {
     val settings = SettingsRepository(appContext)
     private val database = GiteaHubDatabase.create(appContext)
     val apiFactory = ForgeApiFactory()
+    val offline = OfflineStore(appContext, database)
     val accounts = AccountRepository(database.accountDao(), database.favoriteDao(), apiFactory)
-    val repositories = RepositoryStore(database, accounts, apiFactory)
+    val repositories = RepositoryStore(database, accounts, apiFactory, offline)
 }

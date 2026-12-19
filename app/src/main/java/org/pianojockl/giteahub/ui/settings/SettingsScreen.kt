@@ -50,6 +50,7 @@ fun SettingsScreen(
     accent: AppAccent,
     onThemeMode: (AppThemeMode) -> Unit,
     onAccent: (AppAccent) -> Unit,
+    onOpenOffline: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -127,6 +128,17 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+            }
+            item {
+                SettingsCard(title = "Offline copies") {
+                    Text(
+                        "Download favorites for reading without a connection and manage the storage they use.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = onOpenOffline) { Text("Manage offline copies") }
                 }
             }
             item {

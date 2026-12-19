@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -39,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -52,8 +54,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.pianojockl.giteahub.data.FileTypes
 import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.FileSortField
+import org.pianojockl.giteahub.data.model.OfflineSnapshot
 import org.pianojockl.giteahub.data.model.SortDirection
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ForgeBadge
@@ -75,6 +79,11 @@ fun FavoritesScreen(
     onAdd: () -> Unit,
     onOpen: (Favorite) -> Unit,
     onRemove: (Favorite) -> Unit,
+    snapshots: Map<Long, OfflineSnapshot>,
+    onDownloadOffline: (Favorite) -> Unit,
+    onCancelOffline: (Favorite) -> Unit,
+    onRemoveOffline: (Favorite) -> Unit,
+    onOpenOffline: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenSettings: () -> Unit,
     onMessageShown: () -> Unit,
@@ -157,6 +166,8 @@ fun FavoritesScreen(
                         onFieldChange = onSortFieldChange,
                         onDirectionChange = onSortDirectionChange,
                     )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onOpenOffline) { Text("Offline copies") }
                 }
             }
             if (refreshing) {
@@ -167,7 +178,7 @@ fun FavoritesScreen(
                     EmptyState(
                         title = "Your reading list is empty",
                         body = "Add a Gitea or GitHub repository by URL, or import repositories " +
-                            "you have starred. They are sorted by their latest commit, newest first.",
+                            "you have starred. Downloaded favorites can be read offline without a connection.",
                         modifier = Modifier.padding(top = 36.dp),
                         icon = {
                             Icon(
@@ -188,8 +199,12 @@ fun FavoritesScreen(
                     items(favorites, key = { it.id }) { favorite ->
                         FavoriteCard(
                             favorite = favorite,
+                            snapshot = snapshots[favorite.id],
                             onClick = { onOpen(favorite) },
                             onRemove = { onRemove(favorite) },
+                            onDownloadOffline = { onDownloadOffline(favorite) },
+                            onCancelOffline = { onCancelOffline(favorite) },
+                            onRemoveOffline = { onRemoveOffline(favorite) },
                         )
                     }
                 }
@@ -201,8 +216,12 @@ fun FavoritesScreen(
 @Composable
 private fun FavoriteCard(
     favorite: Favorite,
+    snapshot: OfflineSnapshot?,
     onClick: () -> Unit,
     onRemove: () -> Unit,
+    onDownloadOffline: () -> Unit,
+    onCancelOffline: () -> Unit,
+    onRemoveOffline: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Card(
@@ -243,6 +262,58 @@ private fun FavoriteCard(
                         Icon(Icons.Filled.MoreVert, contentDescription = "Repository actions")
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        when {
+                            snapshot != null && snapshot.downloading -> {
+                                DropdownMenuItem(
+                                    text = { Text("Cancel offline download") },
+                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                    onClick = {
+                                        menuOpen = false
+                                        onCancelOffline()
+                                    },
+                                )
+                            }
+                            snapshot != null && snapshot.isReady -> {
+                                DropdownMenuItem(
+                                    text = { Text("Refresh offline copy") },
+                                    leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                                    onClick = {
+                                        menuOpen = false
+                                        onDownloadOffline()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Remove offline copy") },
+                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                    onClick = {
+                                        menuOpen = false
+                                        onRemoveOffline()
+                                    },
+                                )
+                            }
+                            else -> {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(if (snapshot?.isFailed == true) "Retry offline download" else "Download offline copy")
+                                    },
+                                    leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                                    onClick = {
+                                        menuOpen = false
+                                        onDownloadOffline()
+                                    },
+                                )
+                                if (snapshot != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Clear failed download") },
+                                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            onRemoveOffline()
+                                        },
+                                    )
+                                }
+                            }
+                        }
                         DropdownMenuItem(
                             text = { Text("Remove from favorites") },
                             leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
@@ -298,6 +369,46 @@ private fun FavoriteCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (snapshot != null) {
+                Spacer(Modifier.height(5.dp))
+                when {
+                    snapshot.downloading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (snapshot.isReady) "Refreshing offline copy…" else "Downloading offline copy…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    snapshot.isReady -> Text(
+                        text = "Offline · ${FileTypes.formatSize(snapshot.sizeBytes)} · ${snapshot.ref}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 10.dp),
+                    )
+                    snapshot.isFailed -> Text(
+                        text = "Offline download failed: ${snapshot.error ?: "unknown error"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(end = 10.dp),
+                    )
+                }
+                if (snapshot.isReady && snapshot.error != null) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "Offline copy kept · refresh failed: ${snapshot.error}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(end = 10.dp),
+                    )
+                }
             }
             if (favorite.lastError != null) {
                 Spacer(Modifier.height(5.dp))

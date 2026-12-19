@@ -26,13 +26,32 @@ class AccountRepository(
         accountDao.getById(id)?.toAccount()
     }
 
+    suspend fun entity(id: Long): AccountEntity? = withContext(Dispatchers.IO) {
+        accountDao.getById(id)
+    }
+
     suspend fun tokenFor(id: Long): String? = withContext(Dispatchers.IO) {
         accountDao.getById(id)?.let { entity ->
             runCatching { CredentialCipher.decrypt(entity.encryptedToken) }.getOrNull()
         }
     }
 
-    suspend fun add(kind: ForgeKind, rawServerUrl: String, rawToken: String): Result<Account> =
+    /**
+     * Returns the opt-in write token for an account, or null if editing is not enabled.
+     * The write token is stored separately from the read token and is never exposed to the UI.
+     */
+    suspend fun writeTokenFor(id: Long): String? = withContext(Dispatchers.IO) {
+        accountDao.getById(id)?.encryptedWriteToken?.let { encrypted ->
+            runCatching { CredentialCipher.decrypt(encrypted) }.getOrNull()
+        }
+    }
+
+    suspend fun add(
+        kind: ForgeKind,
+        rawServerUrl: String,
+        rawToken: String,
+        rawWriteToken: String? = null,
+    ): Result<Account> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val token = rawToken.trim()
@@ -48,17 +67,53 @@ class AccountRepository(
                 }
                 val api = apiFactory.create(kind, serverUrl, token)
                 val username = api.currentUsername()
+                val writeToken = rawWriteToken?.trim()?.takeIf { it.isNotEmpty() }
+                val encryptedWrite = writeToken?.let { validateWriteToken(kind, serverUrl, it, username) }
                 val encrypted = CredentialCipher.encrypt(token)
                 val entity = AccountEntity(
                     kind = kind.name,
                     serverUrl = serverUrl,
                     username = username,
                     encryptedToken = encrypted,
+                    encryptedWriteToken = encryptedWrite,
                 )
                 val id = accountDao.insert(entity)
                 entity.copy(id = id).toAccount()
             }
         }
+
+    /** Enables editing with a write token, or disables it when [rawWriteToken] is null/blank. */
+    suspend fun setWriteToken(accountId: Long, rawWriteToken: String?): Result<Account> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val entity = accountDao.getById(accountId)
+                    ?: throw IllegalArgumentException("The selected account no longer exists.")
+                val token = rawWriteToken?.trim()?.takeIf { it.isNotEmpty() }
+                val encrypted = token?.let {
+                    validateWriteToken(
+                        ForgeKind.fromName(entity.kind),
+                        entity.serverUrl,
+                        it,
+                        entity.username,
+                    )
+                }
+                accountDao.updateWriteToken(accountId, encrypted)
+                entity.copy(encryptedWriteToken = encrypted).toAccount()
+            }
+        }
+
+    private suspend fun validateWriteToken(
+        kind: ForgeKind,
+        serverUrl: String,
+        writeToken: String,
+        expectedUsername: String,
+    ): String {
+        val writeUser = apiFactory.create(kind, serverUrl, writeToken).currentUsername()
+        require(writeUser == expectedUsername) {
+            "The write token belongs to @$writeUser, not @$expectedUsername. Use a write token for the same account."
+        }
+        return CredentialCipher.encrypt(writeToken)
+    }
 
     suspend fun delete(id: Long) = withContext(Dispatchers.IO) {
         favoriteDao.unlinkAccount(id)
@@ -71,4 +126,5 @@ private fun AccountEntity.toAccount(): Account = Account(
     kind = ForgeKind.fromName(kind),
     serverUrl = serverUrl,
     username = username,
+    canWrite = encryptedWriteToken != null,
 )

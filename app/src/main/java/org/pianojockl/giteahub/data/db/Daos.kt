@@ -51,8 +51,41 @@ interface AccountDao {
     @Insert
     suspend fun insert(account: AccountEntity): Long
 
+    @Query("UPDATE accounts SET encryptedWriteToken = :encryptedWriteToken WHERE id = :id")
+    suspend fun updateWriteToken(id: Long, encryptedWriteToken: String?)
+
     @Query("DELETE FROM accounts WHERE id = :id")
     suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface OfflineDao {
+    @Query("SELECT * FROM offline_snapshots")
+    fun observeAll(): Flow<List<OfflineSnapshotEntity>>
+
+    @Query("SELECT * FROM offline_snapshots WHERE favoriteId = :favoriteId")
+    suspend fun get(favoriteId: Long): OfflineSnapshotEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(snapshot: OfflineSnapshotEntity)
+
+    @Query("DELETE FROM offline_snapshots WHERE favoriteId = :favoriteId")
+    suspend fun delete(favoriteId: Long)
+}
+
+@Dao
+interface DraftDao {
+    @Query("SELECT * FROM edit_drafts WHERE favoriteId = :favoriteId AND branch = :branch AND path = :path")
+    suspend fun get(favoriteId: Long, branch: String, path: String): EditDraftEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(draft: EditDraftEntity)
+
+    @Query("DELETE FROM edit_drafts WHERE favoriteId = :favoriteId AND branch = :branch AND path = :path")
+    suspend fun delete(favoriteId: Long, branch: String, path: String)
+
+    @Query("DELETE FROM edit_drafts WHERE favoriteId = :favoriteId")
+    suspend fun deleteForFavorite(favoriteId: Long)
 }
 
 @Dao
@@ -95,4 +128,22 @@ interface CacheDao {
 
     @Query("DELETE FROM file_cache WHERE favoriteId = :favoriteId")
     suspend fun deleteFilesForFavorite(favoriteId: Long)
+
+    @Query("SELECT * FROM commit_cache WHERE favoriteId = :favoriteId AND ref = :ref AND page = :page")
+    suspend fun getCommitPage(favoriteId: Long, ref: String, page: Int): CommitCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putCommitPage(entry: CommitCacheEntity)
+
+    @Query("DELETE FROM commit_cache WHERE favoriteId = :favoriteId")
+    suspend fun deleteCommitPagesForFavorite(favoriteId: Long)
+
+    @Query("SELECT * FROM commit_detail_cache WHERE favoriteId = :favoriteId AND sha = :sha")
+    suspend fun getCommitDetail(favoriteId: Long, sha: String): CommitDetailCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putCommitDetail(entry: CommitDetailCacheEntity)
+
+    @Query("DELETE FROM commit_detail_cache WHERE favoriteId = :favoriteId")
+    suspend fun deleteCommitDetailsForFavorite(favoriteId: Long)
 }

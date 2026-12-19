@@ -7,6 +7,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
+import org.pianojockl.giteahub.data.model.EditCommitResult
+import org.pianojockl.giteahub.data.model.EditableFile
 import org.pianojockl.giteahub.data.model.FilePayload
 import org.pianojockl.giteahub.data.model.ForgeKind
 import org.pianojockl.giteahub.data.model.ForgeUrls
@@ -161,6 +163,40 @@ internal class GitHubApi(
             "application/vnd.github.raw+json",
             sink,
         )
+    }
+
+    override suspend fun streamArchive(ref: RepoRef, refName: String, sink: (InputStream) -> Unit) {
+        http.streamArchive(
+            url = "${repoUrl(ref)}/zipball/${enc(refName)}",
+            accept = "application/vnd.github+json",
+            authHosts = setOf("codeload.github.com", "github.com"),
+            sink = sink,
+        )
+    }
+
+    override suspend fun getFileForEdit(ref: RepoRef, branch: String, path: String): EditableFile {
+        val obj = http.getJson("${repoUrl(ref)}/contents/${encPath(path)}?ref=${enc(branch)}").asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected file response from GitHub.")
+        return parseEditableFile(obj, branch, path)
+    }
+
+    override suspend fun putFile(
+        ref: RepoRef,
+        branch: String,
+        path: String,
+        contentBase64: String,
+        sha: String,
+        message: String,
+    ): EditCommitResult {
+        val body = buildJsonObject {
+            put("message", message)
+            put("content", contentBase64)
+            put("sha", sha)
+            put("branch", branch)
+        }.toString()
+        val response = http.putJson("${repoUrl(ref)}/contents/${encPath(path)}", body).asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected response from GitHub while committing.")
+        return parseEditCommitResponse(response)
     }
 
     override suspend fun listStarred(): List<RepoCandidate> {

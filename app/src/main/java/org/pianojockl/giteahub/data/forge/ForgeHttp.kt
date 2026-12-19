@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -78,12 +79,22 @@ internal class ForgeHttp(
         val request = newRequestBuilder(url, "application/json")
             .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
             .build()
+        executeJsonRequest(request)
+    }
+
+    suspend fun putJson(url: String, jsonBody: String): JsonElement = withContext(Dispatchers.IO) {
+        val request = newRequestBuilder(url, "application/json")
+            .put(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        executeJsonRequest(request)
+    }
+
+    private fun executeJsonRequest(request: Request): JsonElement =
         executeRequest(request).use { response ->
             val bytes = response.body?.let { readLimited(it.byteStream()) } ?: ByteArray(0)
             checkResponse(response, bytes)
             forgeJson.parseToJsonElement(String(bytes, Charsets.UTF_8))
         }
-    }
 
     suspend fun getBytes(url: String, accept: String): FilePayloadResult = withContext(Dispatchers.IO) {
         execute(url, accept).use { response ->
@@ -112,6 +123,61 @@ internal class ForgeHttp(
             }
             body.byteStream().use { input -> sink(input) }
         }
+    }
+
+    /**
+     * Downloads an archive while following redirects manually. The Authorization header
+     * is only forwarded to hosts explicitly allowed for this forge (for example GitHub's
+     * api.github.com -> codeload.github.com archive redirect).
+     */
+    suspend fun streamArchive(
+        url: String,
+        accept: String,
+        authHosts: Set<String>,
+        sink: (InputStream) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        val initial = url.toHttpUrl()
+        var current = initial
+        var redirects = 0
+        while (true) {
+            val sameHost = current.host.equals(initial.host, ignoreCase = true)
+            val builder = Request.Builder()
+                .url(current)
+                .header("Accept", accept)
+                .header("User-Agent", "GiteaHub")
+            if (authHeader != null && (sameHost || authHosts.any { it.equals(current.host, ignoreCase = true) })) {
+                authHeader?.let { (name, value) -> builder.header(name, value) }
+            }
+            if (sameHost) extraHeaders.forEach { (name, value) -> builder.header(name, value) }
+            val request = builder.build()
+            val response = try {
+                noRedirectClient.newCall(request).execute()
+            } catch (e: java.io.IOException) {
+                throw ForgeException(null, "Network error: ${e.message ?: "could not reach the server"}")
+            }
+            val location = response.header("Location")
+            if (response.isRedirect && location != null) {
+                response.close()
+                redirects += 1
+                if (redirects > 6) throw ForgeException(null, "Too many redirects while downloading the archive.")
+                current = current.resolve(location)
+                    ?: throw ForgeException(null, "The archive redirect had an invalid location.")
+                continue
+            }
+            response.use { resp ->
+                val body = resp.body ?: throw ForgeException(null, "The server returned an empty archive response.")
+                if (!resp.isSuccessful) {
+                    val bytes = runCatching { readLimited(body.byteStream()) }.getOrDefault(ByteArray(0))
+                    checkResponse(resp, bytes)
+                }
+                body.byteStream().use { input -> sink(input) }
+            }
+            return@withContext
+        }
+    }
+
+    private val noRedirectClient: OkHttpClient by lazy {
+        client.newBuilder().followRedirects(false).followSslRedirects(false).build()
     }
 
     private fun newRequestBuilder(url: String, accept: String): Request.Builder {
@@ -167,6 +233,7 @@ internal class ForgeHttp(
             code == 401 -> "Authentication failed or the token has expired."
             code == 403 || code == 429 -> rateLimitMessage(response) ?: (message ?: "Access forbidden (HTTP $code).")
             code == 404 -> "Not found, or this token has no access (HTTP 404)."
+            code == 409 -> "Conflict: the file changed on the server since you loaded it. Nothing was overwritten."
             else -> message ?: "Server returned HTTP $code."
         }
         throw ForgeException(code, friendly)

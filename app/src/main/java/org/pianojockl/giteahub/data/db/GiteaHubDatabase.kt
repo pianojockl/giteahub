@@ -13,14 +13,20 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DirectoryCacheEntity::class,
         PathDateEntity::class,
         FileCacheEntity::class,
+        OfflineSnapshotEntity::class,
+        EditDraftEntity::class,
+        CommitCacheEntity::class,
+        CommitDetailCacheEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class GiteaHubDatabase : RoomDatabase() {
     abstract fun favoriteDao(): FavoriteDao
     abstract fun accountDao(): AccountDao
     abstract fun cacheDao(): CacheDao
+    abstract fun offlineDao(): OfflineDao
+    abstract fun draftDao(): DraftDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -48,11 +54,42 @@ abstract class GiteaHubDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `accounts` ADD COLUMN `encryptedWriteToken` TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `offline_snapshots` (" +
+                        "`favoriteId` INTEGER NOT NULL, `ref` TEXT NOT NULL, `status` TEXT NOT NULL, " +
+                        "`downloading` INTEGER NOT NULL, `commitSha` TEXT, `commitAt` INTEGER, " +
+                        "`downloadedAt` INTEGER, `sizeBytes` INTEGER NOT NULL, `fileCount` INTEGER NOT NULL, " +
+                        "`error` TEXT, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`favoriteId`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `edit_drafts` (" +
+                        "`favoriteId` INTEGER NOT NULL, `branch` TEXT NOT NULL, `path` TEXT NOT NULL, " +
+                        "`baseSha` TEXT NOT NULL, `text` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`favoriteId`, `branch`, `path`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `commit_cache` (" +
+                        "`favoriteId` INTEGER NOT NULL, `ref` TEXT NOT NULL, `page` INTEGER NOT NULL, " +
+                        "`commitsJson` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`favoriteId`, `ref`, `page`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `commit_detail_cache` (" +
+                        "`favoriteId` INTEGER NOT NULL, `sha` TEXT NOT NULL, " +
+                        "`detailJson` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`favoriteId`, `sha`))",
+                )
+            }
+        }
+
         fun create(context: Context): GiteaHubDatabase =
             androidx.room.Room.databaseBuilder(
                 context.applicationContext,
                 GiteaHubDatabase::class.java,
                 "giteahub.db",
-            ).addMigrations(MIGRATION_1_2).build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     }
 }

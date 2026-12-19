@@ -7,18 +7,22 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.FileSortField
+import org.pianojockl.giteahub.data.model.OfflineSnapshot
 import org.pianojockl.giteahub.data.model.SortDirection
+import org.pianojockl.giteahub.data.offline.OfflineStore
 import org.pianojockl.giteahub.data.settings.SettingsRepository
 import org.pianojockl.giteahub.data.sortFavorites
 
 class FavoritesViewModel(
     private val repositories: RepositoryStore,
     private val settings: SettingsRepository,
+    private val offline: OfflineStore,
 ) : ViewModel() {
 
     val sortField: StateFlow<FileSortField> = settings.repoSortField
@@ -31,6 +35,10 @@ class FavoritesViewModel(
     ) { list, field, direction ->
         sortFavorites(list, field, direction)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val snapshots: StateFlow<Map<Long, OfflineSnapshot>> = offline.snapshots
+        .map { list -> list.associateBy { it.favoriteId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
@@ -75,6 +83,27 @@ class FavoritesViewModel(
                     "$errors repositories could not be refreshed. Cached info is shown."
                 }
             }
+        }
+    }
+
+    fun downloadOffline(favorite: Favorite) {
+        viewModelScope.launch {
+            runCatching { offline.enqueueDownload(favorite) }
+                .onFailure { _message.value = "Could not start offline download: ${it.message ?: "unknown error"}" }
+        }
+    }
+
+    fun cancelOffline(favorite: Favorite) {
+        viewModelScope.launch {
+            runCatching { offline.cancelDownload(favorite.id) }
+        }
+    }
+
+    fun removeOffline(favorite: Favorite) {
+        viewModelScope.launch {
+            runCatching { offline.removeSnapshot(favorite.id) }
+                .onSuccess { _message.value = "Removed offline copy of ${favorite.owner}/${favorite.repo}." }
+                .onFailure { _message.value = "Could not remove offline copy: ${it.message ?: "unknown error"}" }
         }
     }
 

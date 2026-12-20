@@ -22,6 +22,7 @@ import org.pianojockl.giteahub.data.db.FileCacheEntity
 import org.pianojockl.giteahub.data.db.GiteaHubDatabase
 import org.pianojockl.giteahub.data.db.PathDateEntity
 import org.pianojockl.giteahub.data.db.TreeCacheEntity
+import org.pianojockl.giteahub.data.forge.AuthoringLimits
 import org.pianojockl.giteahub.data.forge.EditLimits
 import org.pianojockl.giteahub.data.forge.FileTooLargeException
 import org.pianojockl.giteahub.data.forge.ForgeApi
@@ -919,6 +920,248 @@ class RepositoryStore(
         withContext(Dispatchers.IO) {
             draftDao.delete(favoriteId, branch, path)
         }
+
+    /** Creates a new UTF-8 text file on [branch]. */
+    suspend fun createTextFile(
+        favoriteId: Long,
+        branch: String,
+        path: String,
+        text: String,
+        message: String,
+    ): Result<EditCommitResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanPath = validateNewPath(path)
+            val messageTrim = validateCommitMessage(message)
+            require(text.toByteArray(Charsets.UTF_8).size <= EditLimits.MAX_EDIT_BYTES) {
+                "Files larger than 512 KB cannot be created from GiteaHub."
+            }
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            val result = writeApiFor(favorite).createFile(
+                ref = favorite.toRef(),
+                branch = branch,
+                path = cleanPath,
+                contentBase64 = encodeBase64Utf8(text),
+                message = messageTrim,
+            )
+            afterFileWrite(favorite, branch, cleanPath, messageTrim, result)
+            result
+        }
+    }
+
+    /** Uploads a binary file (for example an image) by creating it through the contents API. */
+    suspend fun createBinaryFile(
+        favoriteId: Long,
+        branch: String,
+        path: String,
+        bytes: ByteArray,
+        message: String,
+    ): Result<EditCommitResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanPath = validateNewPath(path)
+            val messageTrim = validateCommitMessage(message)
+            require(bytes.isNotEmpty()) { "The selected file is empty." }
+            require(bytes.size <= AuthoringLimits.MAX_UPLOAD_BYTES) {
+                "Uploads are limited to ${AuthoringLimits.MAX_UPLOAD_BYTES / (1024 * 1024)} MB."
+            }
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            val encoded = java.util.Base64.getEncoder().encodeToString(bytes)
+            val result = writeApiFor(favorite).createFile(
+                ref = favorite.toRef(),
+                branch = branch,
+                path = cleanPath,
+                contentBase64 = encoded,
+                message = messageTrim,
+            )
+            afterFileWrite(favorite, branch, cleanPath, messageTrim, result)
+            result
+        }
+    }
+
+    /**
+     * Deletes a file with a commit. When [refName] is a tag the delete is applied to the
+     * favorite's default branch instead (tags cannot be committed to).
+     */
+    suspend fun deleteFile(
+        favoriteId: Long,
+        refName: String,
+        path: String,
+        message: String,
+    ): Result<EditCommitResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val messageTrim = validateCommitMessage(message)
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            val tags = knownTags[favoriteId] ?: runCatching {
+                listRefs(favoriteId).tags.map { it.name }.toSet()
+            }.getOrNull()?.also { knownTags[favoriteId] = it }
+            val branch = if (tags?.contains(refName) == true) favorite.defaultBranch else {
+                refName.ifBlank { favorite.defaultBranch }
+            }
+            val api = writeApiFor(favorite)
+            val meta = api.getFileMetadata(favorite.toRef(), branch, path)
+            if (!meta.isFile) throw ForgeException(null, "Only files can be deleted.")
+            val result = api.deleteFile(favorite.toRef(), branch, path, meta.sha, messageTrim)
+            afterFileWrite(favorite, branch, path, messageTrim, result)
+            result
+        }
+    }
+
+    /**
+     * Safe authoring workflow: creates [newBranchName] from [baseBranch], commits the edit
+     * there, then opens a pull request into [baseBranch]. If the commit fails the freshly
+     * created branch is removed; the original branch is never modified directly.
+     */
+    suspend fun commitEditViaPullRequest(
+        favoriteId: Long,
+        baseBranch: String,
+        newBranchName: String,
+        path: String,
+        baseSha: String,
+        text: String,
+        message: String,
+        prTitle: String,
+    ): Result<EditCommitResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val messageTrim = validateCommitMessage(message)
+            require(text.toByteArray(Charsets.UTF_8).size <= EditLimits.MAX_EDIT_BYTES) {
+                "Files larger than 512 KB cannot be committed from GiteaHub."
+            }
+            val newBranch = newBranchName.trim()
+            validateBranchName(newBranch)
+            require(newBranch != baseBranch) { "Choose a new branch name different from "$baseBranch"." }
+            val title = prTitle.trim().ifBlank { messageTrim.lineSequence().first().trim() }
+                .take(AuthoringLimits.MAX_PR_TITLE_CHARS)
+            require(title.isNotBlank()) { "Enter a pull request title or a commit message." }
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            val api = writeApiFor(favorite)
+            val ref = favorite.toRef()
+            api.createBranch(ref, newBranch, baseBranch)
+            val result = try {
+                api.putFile(
+                    ref = ref,
+                    branch = newBranch,
+                    path = path,
+                    contentBase64 = encodeBase64Utf8(text),
+                    sha = baseSha,
+                    message = messageTrim,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Roll back only the branch we just created; the base branch was never touched.
+                runCatching { api.deleteBranch(ref, newBranch) }
+                throw e
+            }
+            clearCachesAfterWrite(favoriteId, newBranch, path)
+            draftDao.delete(favoriteId, baseBranch, path)
+            val prResult = runCatching {
+                api.createPullRequest(
+                    ref = ref,
+                    title = title,
+                    head = newBranch,
+                    base = baseBranch,
+                    body = messageTrim.take(AuthoringLimits.MAX_PR_BODY_CHARS),
+                )
+            }
+            val pr = prResult.getOrNull()
+            result.copy(
+                prUrl = pr?.url?.takeIf { it.isNotBlank() },
+                prError = prResult.exceptionOrNull()?.let { friendlyMessage(it) },
+            )
+        }
+    }
+
+    /** Creates a branch starting at [fromBranchCHO] (defaults to the favorite's default branch). */
+    suspend fun createBranch(
+        favoriteId: Long,
+        branchName: String,
+        fromBranch: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val name = branchName.trim()
+            validateBranchName(name)
+            require(name != fromBranch) { "The new branch needs a different name from "$fromBranch"." }
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            writeApiFor(favorite).createBranch(favorite.toRef(), name, fromBranch)
+        }
+    }
+
+    /** Deletes a branch. The forge rejects deleting protected or default branches. */
+    suspend fun deleteBranch(favoriteId: Long, branchName: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(branchName.isNotBlank()) { "Choose a branch to delete." }
+                val favorite = favoriteDao.getById(favoriteId)
+                    ?: throw ForgeException(null, "This favorite no longer exists.")
+                writeApiFor(favorite).deleteBranch(favorite.toRef(), branchName)
+            }
+        }
+
+    private suspend fun afterFileWrite(
+        favorite: FavoriteEntity,
+        branch: String,
+        path: String,
+        message: String,
+        result: EditCommitResult,
+    ) {
+        clearCachesAfterWrite(favorite.id, branch, path)
+        if (branch == favorite.defaultBranch) {
+            favoriteDao.update(
+                favorite.copy(
+                    lastCommitAt = System.currentTimeMillis(),
+                    lastCommitSha = result.commitSha,
+                    lastCommitTitle = message.lineSequence().first().trim(),
+                    fetchedAt = 0,
+                    lastError = null,
+                ),
+            )
+        }
+    }
+
+    private suspend fun clearCachesAfterWrite(favoriteId: Long, branch: String, path: String) {
+        draftDao.delete(favoriteId, branch, path)
+        cacheDao.deleteDirectoriesForFavorite(favoriteId)
+        cacheDao.deletePathDatesForFavorite(favoriteId)
+        cacheDao.deleteFilesForFavorite(favoriteId)
+        cacheDao.deleteCommitPagesForFavorite(favoriteId)
+        cacheDao.deleteTreeForFavorite(favoriteId)
+        // Cached commit details are immutable per SHA and stay valid for offline History.
+    }
+
+    private fun validateNewPath(path: String): String {
+        val trimmed = path.trim()
+        require(trimmed.isNotEmpty()) { "Enter a file path." }
+        require(!trimmed.startsWith("/") && !trimmed.endsWith("/")) {
+            "The path must be relative to the repository root without a leading or trailing slash."
+        }
+        require(!trimmed.contains('\\') && !trimmed.contains("//")) {
+            "The path contains invalid characters."
+        }
+        val segments = trimmed.split('/')
+        require(segments.none { it.isBlank() || it == "." || it == ".." }) {
+            "The path must not contain empty, '.' or '..' segments."
+        }
+        return trimmed
+    }
+
+    private fun validateCommitMessage(message: String): String {
+        val trimmed = message.trim()
+        require(trimmed.isNotEmpty()) { "Enter a commit message." }
+        require(trimmed.length <= EditLimits.MAX_COMMIT_MESSAGE_CHARS) { "The commit message is too long." }
+        return trimmed
+    }
+
+    private fun validateBranchName(name: String) {
+        require(name.isNotBlank()) { "Enter a branch name." }
+        require(name.length <= 200) { "The branch name is too long." }
+        require(!name.startsWith("/") && !name.endsWith("/") && !name.contains("..") && !name.contains(' ') &&
+            !name.contains("~") && !name.contains("^") && !name.contains(":") && !name.endsWith(".lock")
+        ) { "The branch name contains characters that are not allowed." }
+    }
 
     // ---------------------------------------------------------------------
     // Helpers

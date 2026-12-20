@@ -89,6 +89,21 @@ internal class ForgeHttp(
         executeJsonRequest(request)
     }
 
+    suspend fun deleteJson(url: String, jsonBody: String): JsonElement = withContext(Dispatchers.IO) {
+        val request = newRequestBuilder(url, "application/json")
+            .delete(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        executeJsonRequest(request)
+    }
+
+    suspend fun delete(url: String) = withContext(Dispatchers.IO) {
+        val request = newRequestBuilder(url, "application/json").delete().build()
+        executeRequest(request).use { response ->
+            val bytes = response.body?.let { readLimited(it.byteStream()) } ?: ByteArray(0)
+            checkResponse(response, bytes)
+        }
+    }
+
     private fun executeJsonRequest(request: Request): JsonElement =
         executeRequest(request).use { response ->
             val bytes = response.body?.let { readLimited(it.byteStream()) } ?: ByteArray(0)

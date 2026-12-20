@@ -32,6 +32,9 @@ sealed interface EditUiState {
         val committing: Boolean = false,
         val error: String? = null,
         val remoteChanged: Boolean = false,
+        val prMode: Boolean = false,
+        val newBranchName: String = "",
+        val prTitle: String = "",
     ) : EditUiState {
         val hasChanges: Boolean get() = text != originalText || remoteChanged
     }
@@ -41,6 +44,8 @@ data class EditCommitted(
     val commitSha: String,
     val branch: String,
     val path: String,
+    val prUrl: String? = null,
+    val prError: String? = null,
 )
 
 class EditViewModel(
@@ -139,6 +144,24 @@ class EditViewModel(
         _state.value = current.copy(commitMessage = message, error = null)
     }
 
+    fun togglePrMode() {
+        val current = _state.value as? EditUiState.Ready ?: return
+        if (current.committing) return
+        _state.value = current.copy(prMode = !current.prMode, error = null)
+    }
+
+    fun setNewBranchName(name: String) {
+        val current = _state.value as? EditUiState.Ready ?: return
+        if (current.committing) return
+        _state.value = current.copy(newBranchName = name, error = null)
+    }
+
+    fun setPrTitle(title: String) {
+        val current = _state.value as? EditUiState.Ready ?: return
+        if (current.committing) return
+        _state.value = current.copy(prTitle = title, error = null)
+    }
+
     fun togglePreview() {
         val current = _state.value as? EditUiState.Ready ?: return
         _state.value = if (current.preview != null) {
@@ -184,6 +207,21 @@ class EditViewModel(
             _state.value = current.copy(error = "Enter a commit message.")
             return
         }
+        if (current.prMode) {
+            val newBranch = current.newBranchName.trim()
+            if (newBranch.isEmpty()) {
+                _state.value = current.copy(error = "Enter a name for the new branch.")
+                return
+            }
+            if (newBranch == current.branch) {
+                _state.value = current.copy(error = "Choose a new branch name different from \"${current.branch}\".")
+                return
+            }
+            if (current.remoteChanged) {
+                _state.value = current.copy(error = "Reload the latest file before opening a pull request.")
+                return
+            }
+        }
         draftJob?.cancel()
         _state.value = current.copy(committing = true, error = null)
         viewModelScope.launch {
@@ -191,14 +229,28 @@ class EditViewModel(
             runCatching {
                 repositories.saveDraft(favoriteId, current.branch, path, current.baseSha, current.text)
             }
-            repositories.commitFileEdit(
-                favoriteId = favoriteId,
-                branch = current.branch,
-                path = path,
-                baseSha = current.baseSha,
-                text = current.text,
-                message = current.commitMessage,
-            ).onSuccess { result: EditCommitResult ->
+            val result = if (current.prMode) {
+                repositories.commitEditViaPullRequest(
+                    favoriteId = favoriteId,
+                    baseBranch = current.branch,
+                    newBranchName = current.newBranchName.trim(),
+                    path = path,
+                    baseSha = current.baseSha,
+                    text = current.text,
+                    message = current.commitMessage,
+                    prTitle = current.prTitle,
+                )
+            } else {
+                repositories.commitFileEdit(
+                    favoriteId = favoriteId,
+                    branch = current.branch,
+                    path = path,
+                    baseSha = current.baseSha,
+                    text = current.text,
+                    message = current.commitMessage,
+                )
+            }
+            result.onSuccess { committed: EditCommitResult ->
                 // Treat the committed text as the new clean baseline so disposal does not re-save a draft.
                 _state.value = current.copy(
                     originalText = current.text,
@@ -207,7 +259,13 @@ class EditViewModel(
                     remoteChanged = false,
                     preview = null,
                 )
-                _committed.value = EditCommitted(result.commitSha, current.branch, path)
+                _committed.value = EditCommitted(
+                    commitSha = committed.commitSha,
+                    branch = if (current.prMode) current.newBranchName.trim() else current.branch,
+                    path = path,
+                    prUrl = committed.prUrl,
+                    prError = committed.prError,
+                )
             }.onFailure { error ->
                 _state.value = current.copy(committing = false, error = editErrorMessage(error))
             }

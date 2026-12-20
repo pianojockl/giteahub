@@ -9,7 +9,9 @@ import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.EditCommitResult
 import org.pianojockl.giteahub.data.model.EditableFile
+import org.pianojockl.giteahub.data.model.FileMetadata
 import org.pianojockl.giteahub.data.model.FilePayload
+import org.pianojockl.giteahub.data.model.PullRequestResult
 import org.pianojockl.giteahub.data.model.ForgeKind
 import org.pianojockl.giteahub.data.model.ForgeUrls
 import org.pianojockl.giteahub.data.model.RefInfo
@@ -171,6 +173,80 @@ internal class GitHubApi(
             "application/vnd.github.raw+json",
         )
         return FilePayload(path = path, bytes = result.bytes, contentType = result.contentType)
+    }
+
+    override suspend fun createFile(
+        ref: RepoRef,
+        branch: String,
+        path: String,
+        contentBase64: String,
+        message: String,
+    ): EditCommitResult {
+        val body = buildJsonObject {
+            put("message", message)
+            put("content", contentBase64)
+            put("branch", branch)
+        }.toString()
+        val response = http.putJson("${repoUrl(ref)}/contents/${encPath(path)}", body).asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected response from GitHub while creating the file.")
+        return parseEditCommitResponse(response)
+    }
+
+    override suspend fun deleteFile(
+        ref: RepoRef,
+        branch: String,
+        path: String,
+        sha: String,
+        message: String,
+    ): EditCommitResult {
+        val body = buildJsonObject {
+            put("message", message)
+            put("sha", sha)
+            put("branch", branch)
+        }.toString()
+        val response = http.deleteJson("${repoUrl(ref)}/contents/${encPath(path)}", body).asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected response from GitHub while deleting the file.")
+        return parseEditCommitResponse(response)
+    }
+
+    override suspend fun getFileMetadata(ref: RepoRef, branch: String, path: String): FileMetadata {
+        val obj = http.getJson("${repoUrl(ref)}/contents/${encPath(path)}?ref=${enc(branch)}").asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected file response from GitHub.")
+        return parseFileMetadata(obj)
+    }
+
+    override suspend fun createBranch(ref: RepoRef, branchName: String, fromBranch: String) {
+        val base = http.getJson("${repoUrl(ref)}/git/ref/heads/${encPath(fromBranch)}").asObjectOrNull()
+            ?: throw ForgeException(null, "Could not resolve the base branch \"$fromBranch\".")
+        val baseSha = base.obj("object")?.str("sha")?.takeIf { it.isNotBlank() }
+            ?: throw ForgeException(null, "Could not resolve the base branch \"$fromBranch\".")
+        val body = buildJsonObject {
+            put("ref", "refs/heads/$branchName")
+            put("sha", baseSha)
+        }.toString()
+        http.postJson("${repoUrl(ref)}/git/refs", body)
+    }
+
+    override suspend fun deleteBranch(ref: RepoRef, branchName: String) {
+        http.delete("${repoUrl(ref)}/git/refs/heads/${encPath(branchName)}")
+    }
+
+    override suspend fun createPullRequest(
+        ref: RepoRef,
+        title: String,
+        head: String,
+        base: String,
+        body: String,
+    ): PullRequestResult {
+        val payload = buildJsonObject {
+            put("title", title)
+            put("head", head)
+            put("base", base)
+            put("body", body)
+        }.toString()
+        val response = http.postJson("${repoUrl(ref)}/pulls", payload).asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected response from GitHub while creating the pull request.")
+        return parsePullRequest(response)
     }
 
     override suspend fun streamFile(

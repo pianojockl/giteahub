@@ -28,11 +28,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -47,6 +49,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -76,6 +79,7 @@ import org.pianojockl.giteahub.data.model.FilePayload
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.copyToClipboard
 import org.pianojockl.giteahub.ui.components.openInBrowser
+import org.pianojockl.giteahub.ui.edit.editErrorMessage
 import org.pianojockl.giteahub.ui.components.LoadingBox
 import org.pianojockl.giteahub.ui.markdown.MarkdownView
 import java.io.File
@@ -94,6 +98,8 @@ fun FileScreen(
     onOpenHistory: () -> Unit,
     onOpenPdf: () -> Unit,
     onOpenFile: (String) -> Unit,
+    onDeleteFile: suspend (String) -> Result<Unit>,
+    onDeleted: () -> Unit,
     onRetry: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -105,6 +111,9 @@ fun FileScreen(
     val scrollState = rememberScrollState()
     var transferInProgress by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
+    var deleteDialogOpen by remember { mutableStateOf(false) }
+    var deleteBusy by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
 
     val payload = state.payload()
     val tooLarge = state as? FileUiState.TooLarge
@@ -150,6 +159,46 @@ fun FileScreen(
     }
 
     val displayName = state.displayName(path)
+    val canDelete = canEdit && state !is FileUiState.Loading && state !is FileUiState.Error
+    if (deleteDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { if (!deleteBusy) deleteDialogOpen = false },
+            title = { Text("Delete file?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Delete “$displayName” with a commit on the current branch? If you are viewing a tag, " +
+                            "the delete is applied to the default branch instead. This cannot be undone.",
+                    )
+                    if (deleteError != null) ErrorBanner(deleteError!!)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (!deleteBusy) {
+                            deleteBusy = true
+                            deleteError = null
+                            scope.launch {
+                                val result = onDeleteFile("Delete ${FileTypes.name(path)}")
+                                deleteBusy = false
+                                result
+                                    .onSuccess {
+                                        deleteDialogOpen = false
+                                        onDeleted()
+                                    }
+                                    .onFailure { deleteError = editErrorMessage(it) }
+                            }
+                        }
+                    },
+                    enabled = !deleteBusy,
+                ) { Text(if (deleteBusy) "Deleting…" else "Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteDialogOpen = false }, enabled = !deleteBusy) { Text("Cancel") }
+            },
+        )
+    }
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -262,6 +311,17 @@ fun FileScreen(
                                     onOpenHistory()
                                 },
                             )
+                            if (canDelete) {
+                                DropdownMenuItem(
+                                    text = { Text("Delete file…") },
+                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        deleteError = null
+                                        deleteDialogOpen = true
+                                    },
+                                )
+                            }
                             if (webUrl != null) {
                                 DropdownMenuItem(
                                     text = { Text("Open in browser") },

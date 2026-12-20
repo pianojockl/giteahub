@@ -8,7 +8,9 @@ import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.EditCommitResult
 import org.pianojockl.giteahub.data.model.EditableFile
+import org.pianojockl.giteahub.data.model.FileMetadata
 import org.pianojockl.giteahub.data.model.FilePayload
+import org.pianojockl.giteahub.data.model.PullRequestResult
 import org.pianojockl.giteahub.data.model.RefInfo
 import org.pianojockl.giteahub.data.model.RefKind
 import org.pianojockl.giteahub.data.model.RefSet
@@ -155,6 +157,76 @@ internal class GiteaApi(
             "*/*",
         )
         return FilePayload(path = path, bytes = result.bytes, contentType = result.contentType)
+    }
+
+    override suspend fun createFile(
+        ref: RepoRef,
+        branch: String,
+        path: String,
+        contentBase64: String,
+        message: String,
+    ): EditCommitResult {
+        val body = buildJsonObject {
+            put("message", message)
+            put("content", contentBase64)
+            put("branch", branch)
+        }.toString()
+        val response = http.putJson("${repoUrl(ref)}/contents/${encPath(path)}", body).asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected response from the Gitea server while creating the file.")
+        return parseEditCommitResponse(response)
+    }
+
+    override suspend fun deleteFile(
+        ref: RepoRef,
+        branch: String,
+        path: String,
+        sha: String,
+        message: String,
+    ): EditCommitResult {
+        val body = buildJsonObject {
+            put("message", message)
+            put("sha", sha)
+            put("branch", branch)
+        }.toString()
+        val response = http.deleteJson("${repoUrl(ref)}/contents/${encPath(path)}", body).asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected response from the Gitea server while deleting the file.")
+        return parseEditCommitResponse(response)
+    }
+
+    override suspend fun getFileMetadata(ref: RepoRef, branch: String, path: String): FileMetadata {
+        val obj = http.getJson("${repoUrl(ref)}/contents/${encPath(path)}?ref=${enc(branch)}").asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected file response from the Gitea server.")
+        return parseFileMetadata(obj)
+    }
+
+    override suspend fun createBranch(ref: RepoRef, branchName: String, fromBranch: String) {
+        val body = buildJsonObject {
+            put("new_branch_name", branchName)
+            put("old_branch_name", fromBranch)
+        }.toString()
+        http.postJson("${repoUrl(ref)}/branches", body)
+    }
+
+    override suspend fun deleteBranch(ref: RepoRef, branchName: String) {
+        http.delete("${repoUrl(ref)}/branches/${enc(branchName)}")
+    }
+
+    override suspend fun createPullRequest(
+        ref: RepoRef,
+        title: String,
+        head: String,
+        base: String,
+        body: String,
+    ): PullRequestResult {
+        val payload = buildJsonObject {
+            put("title", title)
+            put("head", head)
+            put("base", base)
+            put("body", body)
+        }.toString()
+        val response = http.postJson("${repoUrl(ref)}/pulls", payload).asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected response from the Gitea server while creating the pull request.")
+        return parsePullRequest(response)
     }
 
     override suspend fun streamFile(

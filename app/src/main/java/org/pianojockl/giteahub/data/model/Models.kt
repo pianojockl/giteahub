@@ -152,6 +152,20 @@ data class EditCommitResult(
     val commitSha: String,
     val contentSha: String,
     val commitUrl: String?,
+    val prUrl: String? = null,
+    val prError: String? = null,
+)
+
+/** Minimal metadata needed to delete a file (including binary/large files). */
+data class FileMetadata(
+    val sha: String,
+    val size: Long,
+    val isFile: Boolean,
+)
+
+data class PullRequestResult(
+    val url: String,
+    val number: Int?,
 )
 
 /** Local, uncommitted draft of a text edit. */

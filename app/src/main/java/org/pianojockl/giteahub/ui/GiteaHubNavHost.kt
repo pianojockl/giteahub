@@ -23,6 +23,8 @@ import org.pianojockl.giteahub.ui.add.AddFavoriteScreen
 import org.pianojockl.giteahub.ui.add.AddFavoriteViewModel
 import org.pianojockl.giteahub.ui.commit.CommitScreen
 import org.pianojockl.giteahub.ui.commit.CommitViewModel
+import org.pianojockl.giteahub.ui.edit.CreateFileScreen
+import org.pianojockl.giteahub.ui.edit.CreateFileViewModel
 import org.pianojockl.giteahub.ui.edit.EditScreen
 import org.pianojockl.giteahub.ui.edit.EditViewModel
 import org.pianojockl.giteahub.ui.favorites.FavoritesScreen
@@ -52,6 +54,7 @@ private const val ROUTE_FILE = "file/{favoriteId}/{refToken}/{pathToken}"
 private const val ROUTE_COMMIT = "commit/{favoriteId}/{sha}"
 private const val ROUTE_EDIT = "edit/{favoriteId}/{refToken}/{pathToken}"
 private const val ROUTE_FILE_HISTORY = "filehistory/{favoriteId}/{refToken}/{pathToken}"
+private const val ROUTE_CREATE_FILE = "create/{favoriteId}/{refToken}"
 private const val ARG_FAVORITE_ID = "favoriteId"
 private const val ARG_REF_TOKEN = "refToken"
 private const val ARG_PATH_TOKEN = "pathToken"
@@ -71,6 +74,9 @@ private fun editRoute(favoriteId: Long, ref: String, path: String): String =
 
 private fun fileHistoryRoute(favoriteId: Long, ref: String, path: String): String =
     "filehistory/$favoriteId/${encodeToken(ref)}/${encodeToken(path)}"
+
+private fun createFileRoute(favoriteId: Long, ref: String): String =
+    "create/$favoriteId/${encodeToken(ref)}"
 
 private fun encodeToken(value: String): String =
     Base64.encodeToString(
@@ -297,6 +303,10 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val treeLoading by viewModel.treeLoading.collectAsStateWithLifecycle()
             val treeError by viewModel.treeError.collectAsStateWithLifecycle()
             val treeTruncated by viewModel.treeTruncated.collectAsStateWithLifecycle()
+            val canWrite by viewModel.canWrite.collectAsStateWithLifecycle()
+            val branchBusy by viewModel.branchBusy.collectAsStateWithLifecycle()
+            val branchError by viewModel.branchError.collectAsStateWithLifecycle()
+            val branchMessage by viewModel.branchMessage.collectAsStateWithLifecycle()
             LaunchedEffect(repoChanged) {
                 if (repoChanged > 0L) viewModel.onRepositoryChanged()
             }
@@ -328,6 +338,15 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 treeError = treeError,
                 treeTruncated = treeTruncated,
                 onLoadTree = viewModel::loadTree,
+                canWrite = canWrite,
+                branchBusy = branchBusy,
+                branchError = branchError,
+                branchMessage = branchMessage,
+                onNewFile = { navController.navigate(createFileRoute(favoriteId, ref)) },
+                onUploadFile = { navController.navigate(createFileRoute(favoriteId, ref)) },
+                onCreateBranch = viewModel::createBranch,
+                onDeleteBranch = viewModel::deleteBranch,
+                onClearBranchMessage = viewModel::clearBranchMessage,
                 loadImage = { p -> container.repositories.readFile(favoriteId, p, ref) },
                 onLoadDirectory = viewModel::loadDirectory,
                 onSelectTab = viewModel::selectTab,
@@ -406,8 +425,48 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                         navController.navigate(fileRoute(favoriteId, ref, p))
                     }
                 },
+                onDeleteFile = { message ->
+                    container.repositories.deleteFile(favoriteId, ref, path, message).map { Unit }
+                },
+                onDeleted = {
+                    navController.previousBackStackEntry?.savedStateHandle?.set(
+                        REPO_CHANGED_SIGNAL,
+                        System.currentTimeMillis(),
+                    )
+                    navController.popBackStack()
+                },
                 onRetry = { viewModel.load(force = true) },
                 onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = ROUTE_CREATE_FILE,
+            arguments = listOf(
+                navArgument(ARG_FAVORITE_ID) { type = NavType.LongType },
+                navArgument(ARG_REF_TOKEN) { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
+            val requestedRef = decodeToken(entry.arguments?.getString(ARG_REF_TOKEN).orEmpty())
+            val factory = remember(container, favoriteId, requestedRef) {
+                viewModelFactory {
+                    initializer {
+                        CreateFileViewModel(container.repositories, favoriteId, requestedRef)
+                    }
+                }
+            }
+            val viewModel: CreateFileViewModel = viewModel(factory = factory)
+            CreateFileScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onCommitted = {
+                    navController.previousBackStackEntry?.savedStateHandle?.set(
+                        REPO_CHANGED_SIGNAL,
+                        System.currentTimeMillis(),
+                    )
+                    navController.popBackStack()
+                },
             )
         }
 

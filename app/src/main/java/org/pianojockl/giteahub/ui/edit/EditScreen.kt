@@ -2,6 +2,7 @@
 
 package org.pianojockl.giteahub.ui.edit
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,6 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -54,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.AnnotatedString
@@ -82,10 +85,22 @@ fun EditScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val committed by viewModel.committed.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var showBranchDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(committed) {
-        if (committed != null) onCommitted()
+        committed?.let { done ->
+            if (done.prError != null) {
+                Toast.makeText(
+                    context,
+                    "Committed to ${done.branch}, but the pull request failed: ${done.prError}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            } else if (done.prUrl != null) {
+                Toast.makeText(context, "Pull request created: ${done.prUrl}", Toast.LENGTH_LONG).show()
+            }
+            onCommitted()
+        }
     }
     DisposableEffect(Unit) {
         onDispose { viewModel.persistDraftNow() }
@@ -266,10 +281,49 @@ fun EditScreen(
                     minLines = 1,
                     maxLines = 4,
                     supportingText = {
-                        Text("Commits directly to branch “${current.branch}”. Branch protection rules still apply.")
+                        Text(
+                            if (current.prMode) {
+                                "Used as the commit message on the new branch."
+                            } else {
+                                "Commits directly to branch “${current.branch}”. Branch protection rules still apply."
+                            },
+                        )
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                FilterChip(
+                    selected = current.prMode,
+                    onClick = viewModel::togglePrMode,
+                    enabled = !current.committing,
+                    label = { Text("Commit to a new branch and open a pull request") },
+                )
+                if (current.prMode) {
+                    Text(
+                        "A new branch is created from “${current.branch}”, the edit is committed there, and a pull " +
+                            "request is opened into “${current.branch}”. The base branch is not modified directly.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = current.newBranchName,
+                        onValueChange = viewModel::setNewBranchName,
+                        label = { Text("New branch name") },
+                        placeholder = { Text("e.g. giteahub/update-readme") },
+                        singleLine = true,
+                        enabled = !current.committing,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = current.prTitle,
+                        onValueChange = viewModel::setPrTitle,
+                        label = { Text("Pull request title (optional)") },
+                        placeholder = { Text("Defaults to the commit message") },
+                        singleLine = true,
+                        enabled = !current.committing,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 Text(
                     text = "Your changes are saved as a local draft on this device until you commit. " +
@@ -290,7 +344,9 @@ fun EditScreen(
                     Button(
                         onClick = viewModel::commit,
                         enabled = !current.committing && current.hasChanges &&
-                            current.commitMessage.isNotBlank() && !current.remoteChanged,
+                            current.commitMessage.isNotBlank() && !current.remoteChanged &&
+                            (!current.prMode || (current.newBranchName.isNotBlank() &&
+                                current.newBranchName.trim() != current.branch)),
                     ) {
                         if (current.committing) {
                             CircularProgressIndicator(
@@ -299,9 +355,9 @@ fun EditScreen(
                                 color = MaterialTheme.colorScheme.onPrimary,
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Committing…")
+                            Text(if (current.prMode) "Opening PR…" else "Committing…")
                         } else {
-                            Text("Commit changes")
+                            Text(if (current.prMode) "Commit & open PR" else "Commit changes")
                         }
                     }
                 }

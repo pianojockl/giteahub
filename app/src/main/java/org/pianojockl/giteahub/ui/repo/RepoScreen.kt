@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Check
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -115,6 +117,15 @@ fun RepoScreen(
     treeError: String?,
     treeTruncated: Boolean,
     onLoadTree: (Boolean) -> Unit,
+    canWrite: Boolean,
+    branchBusy: Boolean,
+    branchError: String?,
+    branchMessage: String?,
+    onNewFile: () -> Unit,
+    onUploadFile: () -> Unit,
+    onCreateBranch: (String) -> Unit,
+    onDeleteBranch: (String) -> Unit,
+    onClearBranchMessage: () -> Unit,
     loadImage: suspend (String) -> FilePayload,
     onLoadDirectory: (String) -> Unit,
     onSelectTab: (Int) -> Unit,
@@ -134,6 +145,8 @@ fun RepoScreen(
 ) {
     var showRefPicker by remember { mutableStateOf(false) }
     var showFinder by remember { mutableStateOf(false) }
+    var showBranchManager by remember { mutableStateOf(false) }
+    var authoringMenuOpen by remember { mutableStateOf(false) }
     val repoUrl = favorite?.let { f ->
         f.htmlUrl.ifBlank {
             if (f.kind == ForgeKind.GITHUB) {
@@ -162,6 +175,24 @@ fun RepoScreen(
         )
     }
 
+    if (showBranchManager && favorite != null) {
+        BranchManagerDialog(
+            branches = refs?.branches.orEmpty(),
+            defaultBranch = favorite.defaultBranch,
+            loading = refsLoading,
+            loadError = refsError,
+            busy = branchBusy,
+            error = branchError,
+            message = branchMessage,
+            onReload = onLoadRefs,
+            onCreate = onCreateBranch,
+            onDelete = onDeleteBranch,
+            onDismiss = {
+                showBranchManager = false
+                onClearBranchMessage()
+            },
+        )
+    }
     if (showFinder) {
         FileFinderDialog(
             entries = treeEntries,
@@ -232,6 +263,44 @@ fun RepoScreen(
                             url = repoUrl,
                             copyItems = listOf(LinkMenuCopyItem("Copy repository URL", repoUrl)),
                         )
+                    }
+                    if (canWrite) {
+                        Box {
+                            IconButton(onClick = { authoringMenuOpen = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "Authoring actions")
+                            }
+                            DropdownMenu(
+                                expanded = authoringMenuOpen,
+                                onDismissRequest = { authoringMenuOpen = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("New text file") },
+                                    leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                                    onClick = {
+                                        authoringMenuOpen = false
+                                        onNewFile()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Upload file") },
+                                    leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                                    onClick = {
+                                        authoringMenuOpen = false
+                                        onUploadFile()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Manage branches") },
+                                    leadingIcon = { Icon(Icons.Filled.CallSplit, contentDescription = null) },
+                                    onClick = {
+                                        authoringMenuOpen = false
+                                        onClearBranchMessage()
+                                        onLoadRefs()
+                                        showBranchManager = true
+                                    },
+                                )
+                            }
+                        }
                     }
                     IconButton(onClick = onRefresh) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Refresh repository")

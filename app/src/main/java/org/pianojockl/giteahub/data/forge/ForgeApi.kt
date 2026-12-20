@@ -4,7 +4,9 @@ import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.EditCommitResult
 import org.pianojockl.giteahub.data.model.EditableFile
+import org.pianojockl.giteahub.data.model.FileMetadata
 import org.pianojockl.giteahub.data.model.FilePayload
+import org.pianojockl.giteahub.data.model.PullRequestResult
 import org.pianojockl.giteahub.data.model.RefSet
 import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoEntry
@@ -62,6 +64,42 @@ interface ForgeApi {
         message: String,
     ): EditCommitResult
 
+    /** Creates a new file (text or binary) on [branch]; the forge rejects the request if it exists. */
+    suspend fun createFile(
+        ref: RepoRef,
+        branch: String,
+        path: String,
+        contentBase64: String,
+        message: String,
+    ): EditCommitResult
+
+    /** Deletes an existing file identified by its blob [sha]. */
+    suspend fun deleteFile(
+        ref: RepoRef,
+        branch: String,
+        path: String,
+        sha: String,
+        message: String,
+    ): EditCommitResult
+
+    /** Reads a file's blob SHA and size without downloading/decoding its content. */
+    suspend fun getFileMetadata(ref: RepoRef, branch: String, path: String): FileMetadata
+
+    /** Creates a branch named [branchName] starting at [fromBranch]. */
+    suspend fun createBranch(ref: RepoRef, branchName: String, fromBranch: String)
+
+    /** Deletes the branch named [branchName]. */
+    suspend fun deleteBranch(ref: RepoRef, branchName: String)
+
+    /** Opens a pull request from [head] into [base] (both branches in this repository). */
+    suspend fun createPullRequest(
+        ref: RepoRef,
+        title: String,
+        head: String,
+        base: String,
+        body: String,
+    ): PullRequestResult
+
     suspend fun listStarred(): List<RepoCandidate>
     suspend fun listAccountRepos(): List<RepoCandidate>
     suspend fun listRefs(ref: RepoRef): RefSet
@@ -90,6 +128,13 @@ interface ForgeApi {
 object EditLimits {
     const val MAX_EDIT_BYTES = 512 * 1024
     const val MAX_COMMIT_MESSAGE_CHARS = 4000
+}
+
+/** Limits for creating, uploading and authoring through the repository contents API. */
+object AuthoringLimits {
+    const val MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+    const val MAX_PR_TITLE_CHARS = 256
+    const val MAX_PR_BODY_CHARS = 8000
 }
 
 internal object ForgeLimits {

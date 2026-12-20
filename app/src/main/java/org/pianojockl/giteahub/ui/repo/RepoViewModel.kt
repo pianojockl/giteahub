@@ -101,6 +101,18 @@ class RepoViewModel(
     private val _treeTruncated = MutableStateFlow(false)
     val treeTruncated: StateFlow<Boolean> = _treeTruncated.asStateFlow()
 
+    private val _canWrite = MutableStateFlow(false)
+    val canWrite: StateFlow<Boolean> = _canWrite.asStateFlow()
+
+    private val _branchBusy = MutableStateFlow(false)
+    val branchBusy: StateFlow<Boolean> = _branchBusy.asStateFlow()
+
+    private val _branchError = MutableStateFlow<String?>(null)
+    val branchError: StateFlow<String?> = _branchError.asStateFlow()
+
+    private val _branchMessage = MutableStateFlow<String?>(null)
+    val branchMessage: StateFlow<String?> = _branchMessage.asStateFlow()
+
     private var treeRequest = 0
     private var treeLoadedRef: String? = null
 
@@ -117,6 +129,7 @@ class RepoViewModel(
     private var commitsPage = 0
 
     init {
+        viewModelScope.launch { _canWrite.value = repositories.canEdit(favoriteId) }
         viewModelScope.launch {
             val favorite = repositories.favorite(favoriteId)
             if (favorite == null) {
@@ -316,6 +329,54 @@ class RepoViewModel(
         loadDirectory("")
         loadReadme()
         if (_tab.value == 2) loadCommits(reset = true)
+    }
+
+    /** Creates a branch from the favorite's default branch and refreshes the ref picker data. */
+    fun createBranch(branchName: String) {
+        if (_branchBusy.value) return
+        val fromBranch = favorite.value?.defaultBranch ?: return
+        viewModelScope.launch {
+            _branchBusy.value = true
+            _branchError.value = null
+            _branchMessage.value = null
+            repositories.createBranch(favoriteId, branchName, fromBranch)
+                .onSuccess {
+                    _branchMessage.value = "Created branch “${branchName.trim()}” from “$fromBranch”."
+                    loadRefs()
+                }
+                .onFailure { _branchError.value = friendlyMessage(it) }
+            _branchBusy.value = false
+        }
+    }
+
+    /** Deletes a branch. If it is the currently viewed revision, switches back to the default branch. */
+    fun deleteBranch(branchName: String) {
+        if (_branchBusy.value) return
+        val defaultBranch = favorite.value?.defaultBranch ?: return
+        if (branchName == defaultBranch) {
+            _branchError.value = "The default branch cannot be deleted."
+            return
+        }
+        viewModelScope.launch {
+            _branchBusy.value = true
+            _branchError.value = null
+            _branchMessage.value = null
+            repositories.deleteBranch(favoriteId, branchName)
+                .onSuccess {
+                    _branchMessage.value = "Deleted branch “$branchName”."
+                    if (_currentRef.value == branchName) {
+                        selectRef(defaultBranch)
+                    }
+                    loadRefs()
+                }
+                .onFailure { _branchError.value = friendlyMessage(it) }
+            _branchBusy.value = false
+        }
+    }
+
+    fun clearBranchMessage() {
+        _branchError.value = null
+        _branchMessage.value = null
     }
 
     /** Loads the recursive file tree for the file finder, cached for 10 minutes. */

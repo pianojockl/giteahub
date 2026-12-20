@@ -74,6 +74,23 @@ class AccountsViewModel(private val repository: AccountRepository) : ViewModel()
         }
     }
 
+    /** Sets/replaces the read token, including for accounts restored from a backup without tokens. */
+    fun setReadToken(accountId: Long, readToken: String) {
+        if (_updatingWrite.value) return
+        viewModelScope.launch {
+            _updatingWrite.value = true
+            _error.value = null
+            _message.value = null
+            repository.setReadToken(accountId, readToken)
+                .onSuccess {
+                    _message.value = "Read token updated for @${it.username}."
+                    _writeEvent.value = System.currentTimeMillis()
+                }
+                .onFailure { _error.value = friendlyMessage(it) }
+            _updatingWrite.value = false
+        }
+    }
+
     fun delete(id: Long) {
         viewModelScope.launch {
             _error.value = null

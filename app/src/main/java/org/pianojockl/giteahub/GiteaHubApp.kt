@@ -3,7 +3,9 @@ package org.pianojockl.giteahub
 import android.app.Application
 import android.content.Context
 import org.pianojockl.giteahub.data.AccountRepository
+import org.pianojockl.giteahub.data.CacheManager
 import org.pianojockl.giteahub.data.RepositoryStore
+import org.pianojockl.giteahub.data.backup.BackupManager
 import org.pianojockl.giteahub.data.db.GiteaHubDatabase
 import org.pianojockl.giteahub.data.forge.ForgeApiFactory
 import org.pianojockl.giteahub.data.offline.OfflineStore
@@ -30,4 +32,6 @@ class AppContainer(context: Context) {
     val offline = OfflineStore(appContext, database)
     val accounts = AccountRepository(database.accountDao(), database.favoriteDao(), apiFactory)
     val repositories = RepositoryStore(database, accounts, apiFactory, offline)
+    val cacheManager = CacheManager(database)
+    val backup = BackupManager(appContext, database, settings)
 }

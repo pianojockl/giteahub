@@ -21,12 +21,15 @@ import org.pianojockl.giteahub.data.db.FavoriteEntity
 import org.pianojockl.giteahub.data.db.FileCacheEntity
 import org.pianojockl.giteahub.data.db.GiteaHubDatabase
 import org.pianojockl.giteahub.data.db.PathDateEntity
+import org.pianojockl.giteahub.data.db.TreeCacheEntity
 import org.pianojockl.giteahub.data.forge.EditLimits
 import org.pianojockl.giteahub.data.forge.FileTooLargeException
 import org.pianojockl.giteahub.data.forge.ForgeApi
 import org.pianojockl.giteahub.data.forge.ForgeApiFactory
 import org.pianojockl.giteahub.data.forge.ForgeException
 import org.pianojockl.giteahub.data.forge.ForgeLimits
+import org.pianojockl.giteahub.data.forge.enc
+import org.pianojockl.giteahub.data.forge.encPath
 import org.pianojockl.giteahub.data.forge.encodeBase64Utf8
 import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
@@ -37,6 +40,7 @@ import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.FilePayload
 import org.pianojockl.giteahub.data.model.FileSortField
 import org.pianojockl.giteahub.data.model.ForgeKind
+import org.pianojockl.giteahub.data.model.ForgeUrls
 import org.pianojockl.giteahub.data.model.OfflineStatus
 import org.pianojockl.giteahub.data.model.RefInfo
 import org.pianojockl.giteahub.data.model.RefKind
@@ -44,7 +48,9 @@ import org.pianojockl.giteahub.data.model.RefSet
 import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.RepoRef
+import org.pianojockl.giteahub.data.model.RepoSortField
 import org.pianojockl.giteahub.data.model.SortDirection
+import org.pianojockl.giteahub.data.model.TreeListing
 import org.pianojockl.giteahub.data.offline.OfflineStore
 import org.pianojockl.giteahub.data.offline.SnapshotFile
 import org.pianojockl.giteahub.data.settings.CredentialCipher
@@ -67,6 +73,7 @@ class RepositoryStore(
     private val cacheDao = database.cacheDao()
     private val offlineDao = database.offlineDao()
     private val draftDao = database.draftDao()
+    private val knownTags = mutableMapOf<Long, Set<String>>()
 
     val favorites: Flow<List<Favorite>> = favoriteDao.observeAll().map { list ->
         sortFavorites(list.map { it.toFavorite() })
@@ -121,6 +128,8 @@ class RepositoryStore(
                     lastError = commitResult.exceptionOrNull()?.let { friendlyMessage(it) },
                     addedAt = now,
                     sizeKb = info.sizeKb,
+                    stars = info.stars,
+                    forks = info.forks,
                 )
                 val id = favoriteDao.insert(entity)
                 favoriteDao.getById(id)?.toFavorite()
@@ -135,6 +144,8 @@ class RepositoryStore(
         cacheDao.deleteFilesForFavorite(id)
         cacheDao.deleteCommitPagesForFavorite(id)
         cacheDao.deleteCommitDetailsForFavorite(id)
+        cacheDao.deleteTreeForFavorite(id)
+        knownTags.remove(id)
         draftDao.deleteForFavorite(id)
         favoriteDao.deleteById(id)
     }
@@ -178,6 +189,8 @@ class RepositoryStore(
                     htmlUrl = info.htmlUrl,
                     updatedAt = info.updatedAt ?: favorite.updatedAt,
                     sizeKb = info.sizeKb,
+                    stars = info.stars,
+                    forks = info.forks,
                 )
             } else {
                 favorite.copy(defaultBranch = branch)
@@ -251,6 +264,53 @@ class RepositoryStore(
             } else {
                 if (!forceRefresh) {
                     offline.listDirectory(favoriteId, refName, path)?.let { return@withContext it }
+                }
+                throw e
+            }
+        }
+    }
+
+    /** Returns the recursive file tree, cached persistently for 10 minutes with offline fallback. */
+    suspend fun listTree(
+        favoriteId: Long,
+        refName: String,
+        forceRefresh: Boolean = false,
+    ): TreeListing = withContext(Dispatchers.IO) {
+        if (!offline.isNetworkAvailable()) {
+            offline.listTree(favoriteId, refName)?.let { return@withContext it }
+        }
+        val now = System.currentTimeMillis()
+        val cached = cacheDao.getTree(favoriteId, refName)
+        val cachedListing = cached?.let { entity ->
+            DirectoryCacheCodec.decode(entity.entriesJson)?.let { entries ->
+                TreeListing(entries = entries, truncated = entity.truncated)
+            }
+        }
+        if (!forceRefresh && cached != null && cachedListing != null && now - cached.fetchedAt < TREE_TTL_MS) {
+            return@withContext cachedListing
+        }
+        try {
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            val listing = apiFor(favorite).listTree(favorite.toRef(), refName)
+            cacheDao.putTree(
+                TreeCacheEntity(
+                    favoriteId = favoriteId,
+                    ref = refName,
+                    entriesJson = DirectoryCacheCodec.encode(listing.entries),
+                    truncated = listing.truncated,
+                    fetchedAt = now,
+                ),
+            )
+            listing
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!forceRefresh && cachedListing != null && canFallbackToStale(e)) {
+                cachedListing
+            } else {
+                if (!forceRefresh) {
+                    offline.listTree(favoriteId, refName)?.let { return@withContext it }
                 }
                 throw e
             }
@@ -386,6 +446,7 @@ class RepositoryStore(
                         .thenBy { it.name.lowercase(Locale.ROOT) },
                 )
             val tags = refs.tags.distinctBy { it.name }.sortedBy { it.name.lowercase(Locale.ROOT) }
+            knownTags[favoriteId] = tags.map { it.name }.toSet()
             RefSet(branches = branches, tags = tags)
         } catch (e: CancellationException) {
             throw e
@@ -515,6 +576,62 @@ class RepositoryStore(
                     )
                 }
                 throw e
+            }
+        }
+
+    /** Commits touching one file path (not cached: shown in the file-scoped history screen). */
+    suspend fun listCommitsForPath(
+        favoriteId: Long,
+        refName: String,
+        path: String,
+        page: Int,
+        perPage: Int = ForgeLimits.COMMITS_PER_PAGE,
+    ): List<CommitInfo> = withContext(Dispatchers.IO) {
+        try {
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            apiFor(favorite).listCommitsForPath(favorite.toRef(), refName, path, page, perPage)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (offlineDao.get(favoriteId)?.status == OfflineStatus.READY) {
+                throw ForgeException(
+                    null,
+                    "File history is not cached for offline use. Open it while online once to view it.",
+                )
+            }
+            throw e
+        }
+    }
+
+    /** Web URL for a file at a branch/tag, or null if the favorite no longer exists. */
+    suspend fun fileWebUrl(favoriteId: Long, ref: String, path: String): String? =
+        withContext(Dispatchers.IO) {
+            val favorite = favoriteDao.getById(favoriteId) ?: return@withContext null
+            val kind = ForgeKind.fromName(favorite.kind)
+            val refKind = if (ref == favorite.defaultBranch) {
+                RefKind.BRANCH
+            } else {
+                val tags = knownTags[favoriteId] ?: runCatching {
+                    listRefs(favoriteId).tags.map { it.name }.toSet()
+                }.getOrNull()?.also { knownTags[favoriteId] = it }
+                if (tags?.contains(ref) == true) RefKind.TAG else RefKind.BRANCH
+            }
+            val encodedRef = encPath(ref)
+            val encodedPath = encPath(path)
+            when (kind) {
+                ForgeKind.GITHUB -> {
+                    val base = favorite.htmlUrl.trimEnd('/').ifBlank {
+                        "${ForgeUrls.GITHUB_SERVER}/${enc(favorite.owner)}/${enc(favorite.repo)}"
+                    }
+                    "$base/blob/$encodedRef/$encodedPath"
+                }
+                ForgeKind.GITEA -> {
+                    val base = favorite.serverUrl.trimEnd('/')
+                    val ownerRepo = "${enc(favorite.owner)}/${enc(favorite.repo)}"
+                    val prefix = if (refKind == RefKind.TAG) "tag" else "branch"
+                    "$base/$ownerRepo/src/$prefix/$encodedRef/$encodedPath"
+                }
             }
         }
 
@@ -757,6 +874,7 @@ class RepositoryStore(
             cacheDao.deletePathDatesForFavorite(favoriteId)
             cacheDao.deleteFilesForFavorite(favoriteId)
             cacheDao.deleteCommitPagesForFavorite(favoriteId)
+            cacheDao.deleteTreeForFavorite(favoriteId)
             // Cached commit details are immutable per SHA and stay valid for offline History.
             favoriteDao.update(
                 favorite.copy(
@@ -840,6 +958,7 @@ class RepositoryStore(
         const val DIRECTORY_TTL_MS = 10 * 60 * 1000L
         const val FILE_TTL_MS = 30 * 60 * 1000L
         const val COMMIT_TTL_MS = 10 * 60 * 1000L
+        const val TREE_TTL_MS = 10 * 60 * 1000L
         const val FILE_CACHE_MAX_BYTES = 64L * 1024 * 1024
 
         fun repoKey(kind: ForgeKind, serverUrl: String, owner: String, repo: String): String =
@@ -853,15 +972,17 @@ private fun canFallbackToStale(error: Throwable): Boolean =
 
 fun sortFavorites(
     favorites: List<Favorite>,
-    field: FileSortField = FileSortField.LAST_MODIFIED,
+    field: RepoSortField = RepoSortField.LAST_MODIFIED,
     direction: SortDirection = SortDirection.DESCENDING,
 ): List<Favorite> {
-    val order = if (direction == SortDirection.ASCENDING) 1 else -1
+    val order = if (direction == SortDirection.DESCENDING) -1 else 1
     return favorites.sortedWith { a, b ->
         val primary = when (field) {
-            FileSortField.NAME -> order * compareFavoriteNames(a, b)
-            FileSortField.SIZE -> order * a.sizeKb.compareTo(b.sizeKb)
-            FileSortField.LAST_MODIFIED -> order * a.sortTimestamp.compareTo(b.sortTimestamp)
+            RepoSortField.NAME -> order * compareFavoriteNames(a, b)
+            RepoSortField.SIZE -> order * a.sizeKb.compareTo(b.sizeKb)
+            RepoSortField.LAST_MODIFIED -> order * a.sortTimestamp.compareTo(b.sortTimestamp)
+            RepoSortField.STARS -> order * a.stars.compareTo(b.stars)
+            RepoSortField.FORKS -> order * a.forks.compareTo(b.forks)
         }
         if (primary != 0) primary else compareFavoriteNames(a, b)
     }
@@ -900,4 +1021,6 @@ internal fun FavoriteEntity.toFavorite(): Favorite = Favorite(
     lastError = lastError,
     addedAt = addedAt,
     sizeKb = sizeKb,
+    stars = stars,
+    forks = forks,
 )

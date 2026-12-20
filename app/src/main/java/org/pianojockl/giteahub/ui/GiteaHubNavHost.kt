@@ -29,12 +29,16 @@ import org.pianojockl.giteahub.ui.favorites.FavoritesScreen
 import org.pianojockl.giteahub.ui.favorites.FavoritesViewModel
 import org.pianojockl.giteahub.ui.file.FileScreen
 import org.pianojockl.giteahub.ui.file.FileViewModel
+import org.pianojockl.giteahub.ui.history.FileHistoryScreen
+import org.pianojockl.giteahub.ui.history.FileHistoryViewModel
 import org.pianojockl.giteahub.ui.offline.OfflineScreen
 import org.pianojockl.giteahub.ui.offline.OfflineViewModel
 import org.pianojockl.giteahub.ui.pdf.rememberPdfOpener
 import org.pianojockl.giteahub.ui.repo.RepoScreen
 import org.pianojockl.giteahub.ui.repo.RepoViewModel
 import org.pianojockl.giteahub.ui.settings.SettingsScreen
+import org.pianojockl.giteahub.ui.storage.StorageScreen
+import org.pianojockl.giteahub.ui.storage.StorageViewModel
 import org.pianojockl.giteahub.ui.settings.SettingsViewModel
 
 private const val ROUTE_FAVORITES = "favorites"
@@ -42,10 +46,12 @@ private const val ROUTE_ADD = "add"
 private const val ROUTE_ACCOUNTS = "accounts"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_OFFLINE = "offline"
+private const val ROUTE_STORAGE = "storage"
 private const val ROUTE_REPO = "repo/{favoriteId}"
 private const val ROUTE_FILE = "file/{favoriteId}/{refToken}/{pathToken}"
 private const val ROUTE_COMMIT = "commit/{favoriteId}/{sha}"
 private const val ROUTE_EDIT = "edit/{favoriteId}/{refToken}/{pathToken}"
+private const val ROUTE_FILE_HISTORY = "filehistory/{favoriteId}/{refToken}/{pathToken}"
 private const val ARG_FAVORITE_ID = "favoriteId"
 private const val ARG_REF_TOKEN = "refToken"
 private const val ARG_PATH_TOKEN = "pathToken"
@@ -62,6 +68,9 @@ private fun commitRoute(favoriteId: Long, sha: String): String = "commit/$favori
 
 private fun editRoute(favoriteId: Long, ref: String, path: String): String =
     "edit/$favoriteId/${encodeToken(ref)}/${encodeToken(path)}"
+
+private fun fileHistoryRoute(favoriteId: Long, ref: String, path: String): String =
+    "filehistory/$favoriteId/${encodeToken(ref)}/${encodeToken(path)}"
 
 private fun encodeToken(value: String): String =
     Base64.encodeToString(
@@ -190,6 +199,7 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 writeEvent = writeEvent,
                 onAdd = viewModel::add,
                 onSetWriteToken = viewModel::setWriteToken,
+                onSetReadToken = viewModel::setReadToken,
                 onDelete = viewModel::delete,
                 onClearMessages = viewModel::clearMessages,
                 onBack = { navController.popBackStack() },
@@ -198,17 +208,37 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
 
         composable(ROUTE_SETTINGS) {
             val factory = remember(container) {
-                viewModelFactory { initializer { SettingsViewModel(container.settings) } }
+                viewModelFactory { initializer { SettingsViewModel(container.settings, container.backup) } }
             }
             val viewModel: SettingsViewModel = viewModel(factory = factory)
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val accent by viewModel.accent.collectAsStateWithLifecycle()
+            val backupMessage by viewModel.backupMessage.collectAsStateWithLifecycle()
 
             SettingsScreen(
                 themeMode = themeMode,
                 accent = accent,
                 onThemeMode = viewModel::setThemeMode,
                 onAccent = viewModel::setAccent,
+                onOpenStorage = { navController.navigate(ROUTE_STORAGE) },
+                onOpenOffline = { navController.navigate(ROUTE_OFFLINE) },
+                backupMessage = backupMessage,
+                onExportBackup = viewModel::exportBackup,
+                onImportBackup = viewModel::importBackup,
+                onBackupMessageShown = viewModel::dismissBackupMessage,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(ROUTE_STORAGE) {
+            val factory = remember(container) {
+                viewModelFactory {
+                    initializer { StorageViewModel(container.cacheManager, container.offline) }
+                }
+            }
+            val viewModel: StorageViewModel = viewModel(factory = factory)
+            StorageScreen(
+                viewModel = viewModel,
                 onOpenOffline = { navController.navigate(ROUTE_OFFLINE) },
                 onBack = { navController.popBackStack() },
             )
@@ -263,6 +293,10 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val repoChanged by entry.savedStateHandle
                 .getStateFlow(REPO_CHANGED_SIGNAL, 0L)
                 .collectAsStateWithLifecycle()
+            val treeEntries by viewModel.treeEntries.collectAsStateWithLifecycle()
+            val treeLoading by viewModel.treeLoading.collectAsStateWithLifecycle()
+            val treeError by viewModel.treeError.collectAsStateWithLifecycle()
+            val treeTruncated by viewModel.treeTruncated.collectAsStateWithLifecycle()
             LaunchedEffect(repoChanged) {
                 if (repoChanged > 0L) viewModel.onRepositoryChanged()
             }
@@ -289,6 +323,11 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 commitsLoadingMore = commitsLoadingMore,
                 commitsError = commitsError,
                 hasMoreCommits = hasMoreCommits,
+                treeEntries = treeEntries,
+                treeLoading = treeLoading,
+                treeError = treeError,
+                treeTruncated = treeTruncated,
+                onLoadTree = viewModel::loadTree,
                 loadImage = { p -> container.repositories.readFile(favoriteId, p, ref) },
                 onLoadDirectory = viewModel::loadDirectory,
                 onSelectTab = viewModel::selectTab,
@@ -332,6 +371,7 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val viewModel: FileViewModel = viewModel(factory = factory)
             val state by viewModel.state.collectAsStateWithLifecycle()
             val canEdit by viewModel.canEdit.collectAsStateWithLifecycle()
+            val webUrl by viewModel.webUrl.collectAsStateWithLifecycle()
             val refreshSignal by entry.savedStateHandle
                 .getStateFlow(FILE_EDITED_SIGNAL, 0L)
                 .collectAsStateWithLifecycle()
@@ -355,7 +395,9 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                     container.repositories.streamFile(favoriteId, ref, path) { input -> sink(input) }
                 },
                 canEdit = canEdit,
+                webUrl = webUrl,
                 onEdit = { navController.navigate(editRoute(favoriteId, ref, path)) },
+                onOpenHistory = { navController.navigate(fileHistoryRoute(favoriteId, ref, path)) },
                 onOpenPdf = { openPdf(path) },
                 onOpenFile = { p ->
                     if (FileTypes.isPdf(p)) {
@@ -365,6 +407,34 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                     }
                 },
                 onRetry = { viewModel.load(force = true) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = ROUTE_FILE_HISTORY,
+            arguments = listOf(
+                navArgument(ARG_FAVORITE_ID) { type = NavType.LongType },
+                navArgument(ARG_REF_TOKEN) { type = NavType.StringType },
+                navArgument(ARG_PATH_TOKEN) { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
+            val ref = decodeToken(entry.arguments?.getString(ARG_REF_TOKEN).orEmpty())
+            val path = decodeToken(entry.arguments?.getString(ARG_PATH_TOKEN).orEmpty())
+            val factory = remember(container, favoriteId, ref, path) {
+                viewModelFactory {
+                    initializer {
+                        FileHistoryViewModel(container.repositories, favoriteId, ref, path)
+                    }
+                }
+            }
+            val viewModel: FileHistoryViewModel = viewModel(factory = factory)
+            FileHistoryScreen(
+                ref = ref,
+                path = path,
+                viewModel = viewModel,
+                onOpenCommit = { sha -> navController.navigate(commitRoute(favoriteId, sha)) },
                 onBack = { navController.popBackStack() },
             )
         }

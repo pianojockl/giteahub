@@ -42,6 +42,9 @@ interface AccountDao {
     @Query("SELECT * FROM accounts ORDER BY id")
     fun observeAll(): Flow<List<AccountEntity>>
 
+    @Query("SELECT * FROM accounts ORDER BY id")
+    suspend fun getAll(): List<AccountEntity>
+
     @Query("SELECT * FROM accounts WHERE id = :id")
     suspend fun getById(id: Long): AccountEntity?
 
@@ -53,6 +56,9 @@ interface AccountDao {
 
     @Query("UPDATE accounts SET encryptedWriteToken = :encryptedWriteToken WHERE id = :id")
     suspend fun updateWriteToken(id: Long, encryptedWriteToken: String?)
+
+    @Query("UPDATE accounts SET encryptedToken = :encryptedToken WHERE id = :id")
+    suspend fun updateReadToken(id: Long, encryptedToken: String?)
 
     @Query("DELETE FROM accounts WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -86,6 +92,18 @@ interface DraftDao {
 
     @Query("DELETE FROM edit_drafts WHERE favoriteId = :favoriteId")
     suspend fun deleteForFavorite(favoriteId: Long)
+
+    @Query("SELECT * FROM edit_drafts")
+    suspend fun getAll(): List<EditDraftEntity>
+
+    @Query("SELECT COUNT(*) FROM edit_drafts")
+    suspend fun count(): Long
+
+    @Query("SELECT COALESCE(SUM(LENGTH(text) + LENGTH(path) + LENGTH(branch)), 0) FROM edit_drafts")
+    suspend fun bytes(): Long
+
+    @Query("DELETE FROM edit_drafts")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -146,4 +164,68 @@ interface CacheDao {
 
     @Query("DELETE FROM commit_detail_cache WHERE favoriteId = :favoriteId")
     suspend fun deleteCommitDetailsForFavorite(favoriteId: Long)
+
+    @Query("SELECT * FROM tree_cache WHERE favoriteId = :favoriteId AND ref = :ref")
+    suspend fun getTree(favoriteId: Long, ref: String): TreeCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putTree(entry: TreeCacheEntity)
+
+    @Query("DELETE FROM tree_cache WHERE favoriteId = :favoriteId")
+    suspend fun deleteTreeForFavorite(favoriteId: Long)
+
+    // Storage overview / clear-all caches
+    @Query("DELETE FROM directory_cache")
+    suspend fun clearDirectories()
+
+    @Query("DELETE FROM path_dates")
+    suspend fun clearPathDates()
+
+    @Query("DELETE FROM file_cache")
+    suspend fun clearFiles()
+
+    @Query("DELETE FROM commit_cache")
+    suspend fun clearCommitPages()
+
+    @Query("DELETE FROM commit_detail_cache")
+    suspend fun clearCommitDetails()
+
+    @Query("DELETE FROM tree_cache")
+    suspend fun clearTrees()
+
+    @Query("SELECT COUNT(*) FROM directory_cache")
+    suspend fun directoryCount(): Long
+
+    @Query("SELECT COALESCE(SUM(LENGTH(entriesJson)), 0) FROM directory_cache")
+    suspend fun directoryBytes(): Long
+
+    @Query("SELECT COUNT(*) FROM path_dates")
+    suspend fun pathDateCount(): Long
+
+    @Query("SELECT COALESCE(SUM(LENGTH(path) + LENGTH(ref) + 48), 0) FROM path_dates")
+    suspend fun pathDateBytes(): Long
+
+    @Query("SELECT COUNT(*) FROM file_cache")
+    suspend fun fileCount(): Long
+
+    @Query("SELECT COALESCE(SUM(size), 0) FROM file_cache")
+    suspend fun fileBytes(): Long
+
+    @Query("SELECT COUNT(*) FROM commit_cache")
+    suspend fun commitPageCount(): Long
+
+    @Query("SELECT COALESCE(SUM(LENGTH(commitsJson)), 0) FROM commit_cache")
+    suspend fun commitPageBytes(): Long
+
+    @Query("SELECT COUNT(*) FROM commit_detail_cache")
+    suspend fun commitDetailCount(): Long
+
+    @Query("SELECT COALESCE(SUM(LENGTH(detailJson)), 0) FROM commit_detail_cache")
+    suspend fun commitDetailBytes(): Long
+
+    @Query("SELECT COUNT(*) FROM tree_cache")
+    suspend fun treeCount(): Long
+
+    @Query("SELECT COALESCE(SUM(LENGTH(entriesJson)), 0) FROM tree_cache")
+    suspend fun treeBytes(): Long
 }

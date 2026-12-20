@@ -1,7 +1,6 @@
 package org.pianojockl.giteahub.ui.components
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,15 +23,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import org.pianojockl.giteahub.data.model.FileSortField
 import org.pianojockl.giteahub.data.model.SortDirection
 
 /** "Sort: Field · Direction" button with a dropdown shared by repository and file lists. */
 @Composable
-fun SortMenuButton(
-    field: FileSortField,
+fun <T> SortMenuButton(
+    field: T,
     direction: SortDirection,
-    onFieldChange: (FileSortField) -> Unit,
+    options: List<T>,
+    optionLabel: (T) -> String,
+    onFieldChange: (T) -> Unit,
     onDirectionChange: (SortDirection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -45,7 +45,7 @@ fun SortMenuButton(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Text("Sort: ${field.label} · ${direction.label}")
+            Text("Sort: ${optionLabel(field)} · ${direction.label}")
             Icon(
                 Icons.Filled.ArrowDropDown,
                 contentDescription = "Change sorting",
@@ -59,9 +59,9 @@ fun SortMenuButton(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
-            FileSortField.entries.forEach { option ->
+            options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(option.label) },
+                    text = { Text(optionLabel(option)) },
                     leadingIcon = {
                         if (field == option) {
                             Icon(Icons.Filled.Check, contentDescription = "Selected", modifier = Modifier.size(18.dp))

@@ -50,9 +50,15 @@ class FileViewModel(
     private val _canEdit = MutableStateFlow(false)
     val canEdit: StateFlow<Boolean> = _canEdit.asStateFlow()
 
+    private val _webUrl = MutableStateFlow<String?>(null)
+    val webUrl: StateFlow<String?> = _webUrl.asStateFlow()
+
     init {
         load()
         viewModelScope.launch { _canEdit.value = repositories.canEdit(favoriteId) }
+        viewModelScope.launch {
+            _webUrl.value = runCatching { repositories.fileWebUrl(favoriteId, ref, path) }.getOrNull()
+        }
     }
 
     /** Loads from the preview cache when possible; [force] bypasses cache freshness. */

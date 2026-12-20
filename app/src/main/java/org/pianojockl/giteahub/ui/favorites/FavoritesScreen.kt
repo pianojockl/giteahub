@@ -2,6 +2,7 @@
 
 package org.pianojockl.giteahub.ui.favorites
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,13 +17,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material3.Card
@@ -32,10 +36,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -48,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,8 +63,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.pianojockl.giteahub.data.FileTypes
 import org.pianojockl.giteahub.data.model.Favorite
-import org.pianojockl.giteahub.data.model.FileSortField
+import org.pianojockl.giteahub.data.model.ForgeKind
 import org.pianojockl.giteahub.data.model.OfflineSnapshot
+import org.pianojockl.giteahub.data.model.RepoSortField
 import org.pianojockl.giteahub.data.model.SortDirection
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ForgeBadge
@@ -67,12 +75,12 @@ import org.pianojockl.giteahub.ui.relativeTime
 @Composable
 fun FavoritesScreen(
     favorites: List<Favorite>,
-    sortField: FileSortField,
+    sortField: RepoSortField,
     sortDirection: SortDirection,
     refreshing: Boolean,
     message: String?,
     removed: String?,
-    onSortFieldChange: (FileSortField) -> Unit,
+    onSortFieldChange: (RepoSortField) -> Unit,
     onSortDirectionChange: (SortDirection) -> Unit,
     onRefreshStale: () -> Unit,
     onRefresh: () -> Unit,
@@ -91,6 +99,24 @@ fun FavoritesScreen(
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    var query by rememberSaveable { mutableStateOf("") }
+    var forgeFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var ownerFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    val owners = remember(favorites) {
+        favorites.map { it.owner }.distinct().sortedBy { it.lowercase() }
+    }
+    val filtered = remember(favorites, query, forgeFilter, ownerFilter) {
+        val q = query.trim()
+        favorites.filter { favorite ->
+            (forgeFilter == null || favorite.kind.name == forgeFilter) &&
+                (ownerFilter == null || favorite.owner == ownerFilter) &&
+                (q.isEmpty() ||
+                    favorite.owner.contains(q, ignoreCase = true) ||
+                    favorite.repo.contains(q, ignoreCase = true) ||
+                    favorite.description.contains(q, ignoreCase = true) ||
+                    favorite.lastCommitTitle.orEmpty().contains(q, ignoreCase = true))
+        }
+    }
 
     LaunchedEffect(Unit) { onRefreshStale() }
     LaunchedEffect(message) {
@@ -117,7 +143,13 @@ fun FavoritesScreen(
                         Text("GiteaHub", fontWeight = FontWeight.SemiBold)
                         if (favorites.isNotEmpty()) {
                             Text(
-                                if (favorites.size == 1) "1 repository" else "${favorites.size} repositories",
+                                if (filtered.size != favorites.size) {
+                                    "${filtered.size} of ${favorites.size} repositories"
+                                } else if (favorites.size == 1) {
+                                    "1 repository"
+                                } else {
+                                    "${favorites.size} repositories"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -163,11 +195,69 @@ fun FavoritesScreen(
                     SortMenuButton(
                         field = sortField,
                         direction = sortDirection,
+                        options = RepoSortField.entries,
+                        optionLabel = { it.label },
                         onFieldChange = onSortFieldChange,
                         onDirectionChange = onSortDirectionChange,
                     )
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onOpenOffline) { Text("Offline copies") }
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        placeholder = { Text("Search favorites") },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = forgeFilter == null,
+                            onClick = { forgeFilter = null },
+                            label = { Text("All forges") },
+                        )
+                        ForgeKind.entries.forEach { kind ->
+                            FilterChip(
+                                selected = forgeFilter == kind.name,
+                                onClick = { forgeFilter = kind.name },
+                                label = { Text(kind.label) },
+                            )
+                        }
+                    }
+                    if (owners.size > 1 || ownerFilter != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = ownerFilter == null,
+                                onClick = { ownerFilter = null },
+                                label = { Text("All owners") },
+                            )
+                            owners.forEach { owner ->
+                                FilterChip(
+                                    selected = ownerFilter == owner,
+                                    onClick = { ownerFilter = owner },
+                                    label = { Text(owner) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
             if (refreshing) {
@@ -190,13 +280,31 @@ fun FavoritesScreen(
                         },
                     )
                 }
+            } else if (filtered.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    EmptyState(
+                        title = "No repositories match",
+                        body = "Try a different search or clear the active filters.",
+                        modifier = Modifier.padding(top = 24.dp),
+                    )
+                    TextButton(
+                        onClick = {
+                            query = ""
+                            forgeFilter = null
+                            ownerFilter = null
+                        },
+                    ) { Text("Clear filters") }
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(favorites, key = { it.id }) { favorite ->
+                    items(filtered, key = { it.id }) { favorite ->
                         FavoriteCard(
                             favorite = favorite,
                             snapshot = snapshots[favorite.id],
@@ -365,7 +473,7 @@ private fun FavoriteCard(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = favorite.kind.label,
+                    text = "★ ${favorite.stars} · Forks ${favorite.forks}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

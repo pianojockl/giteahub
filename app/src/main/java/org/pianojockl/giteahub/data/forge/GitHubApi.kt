@@ -19,6 +19,7 @@ import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.RepoInfo
 import org.pianojockl.giteahub.data.model.RepoRef
+import org.pianojockl.giteahub.data.model.TreeListing
 import okhttp3.OkHttpClient
 import java.io.InputStream
 
@@ -55,6 +56,8 @@ internal class GitHubApi(
             updatedAt = parseDate(obj.str("pushed_at")) ?: parseDate(obj.str("updated_at")),
             isPrivate = obj.bool("private"),
             sizeKb = obj.long("size") ?: 0L,
+            stars = obj.long("stargazers_count") ?: 0L,
+            forks = obj.long("forks_count") ?: 0L,
         )
     }
 
@@ -142,6 +145,24 @@ internal class GitHubApi(
                 isSubmodule = type == "submodule",
             )
         }
+    }
+
+    override suspend fun listTree(ref: RepoRef, refName: String): TreeListing {
+        val obj = http.getJson("${repoUrl(ref)}/git/trees/${enc(refName)}?recursive=1").asObjectOrNull()
+            ?: return TreeListing()
+        val entries = obj.arr("tree")?.mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            val path = item.str("path") ?: return@mapNotNull null
+            val type = item.str("type").orEmpty()
+            RepoEntry(
+                name = path.substringAfterLast('/'),
+                path = path,
+                isDirectory = type == "tree",
+                size = item.long("size"),
+                isSubmodule = type == "commit",
+            )
+        }.orEmpty()
+        return TreeListing(entries = entries, truncated = obj.bool("truncated"))
     }
 
     override suspend fun getFileBytes(ref: RepoRef, refName: String, path: String): FilePayload {
@@ -271,6 +292,25 @@ internal class GitHubApi(
     ): List<CommitInfo> {
         val element = try {
             http.getJson("${repoUrl(ref)}/commits?sha=${enc(refName)}&per_page=$perPage&page=$page")
+        } catch (e: ForgeException) {
+            if (e.statusCode == 409) return emptyList()
+            throw e
+        }
+        val array = element as? JsonArray ?: return emptyList()
+        return array.mapNotNull { parseCommitElement(it) }
+    }
+
+    override suspend fun listCommitsForPath(
+        ref: RepoRef,
+        refName: String,
+        path: String,
+        page: Int,
+        perPage: Int,
+    ): List<CommitInfo> {
+        val element = try {
+            http.getJson(
+                "${repoUrl(ref)}/commits?sha=${enc(refName)}&path=${enc(path)}&per_page=$perPage&page=$page",
+            )
         } catch (e: ForgeException) {
             if (e.statusCode == 409) return emptyList()
             throw e

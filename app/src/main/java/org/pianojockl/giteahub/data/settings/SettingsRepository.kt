@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.pianojockl.giteahub.data.model.FileSortField
+import org.pianojockl.giteahub.data.model.RepoSortField
 import org.pianojockl.giteahub.data.model.SortDirection
 
 /** Small preference store for appearance and file-list sorting settings. */
@@ -29,9 +30,9 @@ class SettingsRepository(context: Context) {
     val sortDirection: StateFlow<SortDirection> = _sortDirection.asStateFlow()
 
     private val _repoSortField = MutableStateFlow(
-        FileSortField.fromStorage(prefs.getString(KEY_REPO_SORT_FIELD, null), FileSortField.LAST_MODIFIED),
+        RepoSortField.fromStorage(prefs.getString(KEY_REPO_SORT_FIELD, null)),
     )
-    val repoSortField: StateFlow<FileSortField> = _repoSortField.asStateFlow()
+    val repoSortField: StateFlow<RepoSortField> = _repoSortField.asStateFlow()
 
     private val _repoSortDirection = MutableStateFlow(
         SortDirection.fromStorage(prefs.getString(KEY_REPO_SORT_DIRECTION, null), SortDirection.DESCENDING),
@@ -58,7 +59,7 @@ class SettingsRepository(context: Context) {
         _sortDirection.value = direction
     }
 
-    fun setRepoSortField(field: FileSortField) {
+    fun setRepoSortField(field: RepoSortField) {
         prefs.edit().putString(KEY_REPO_SORT_FIELD, field.name).apply()
         _repoSortField.value = field
     }
@@ -68,6 +69,29 @@ class SettingsRepository(context: Context) {
         _repoSortDirection.value = direction
     }
 
+    /** Snapshot of all appearance and sorting preferences (all values are strings). */
+    fun snapshot(): Map<String, String> = prefs.all.mapNotNull { (key, value) ->
+        (value as? String)?.let { key to it }
+    }.toMap()
+
+    /** Replaces preferences from a backup and refreshes the observable settings. */
+    fun restore(values: Map<String, String>) {
+        val editor = prefs.edit().clear()
+        values.forEach { (key, value) ->
+            if (key in ALLOWED_KEYS) editor.putString(key, value)
+        }
+        editor.apply()
+        _themeMode.value = AppThemeMode.fromStorage(prefs.getString(KEY_THEME, null))
+        _accent.value = AppAccent.fromStorage(prefs.getString(KEY_ACCENT, null))
+        _fileSortField.value = FileSortField.fromStorage(prefs.getString(KEY_SORT_FIELD, null))
+        _sortDirection.value = SortDirection.fromStorage(prefs.getString(KEY_SORT_DIRECTION, null))
+        _repoSortField.value = RepoSortField.fromStorage(prefs.getString(KEY_REPO_SORT_FIELD, null))
+        _repoSortDirection.value = SortDirection.fromStorage(
+            prefs.getString(KEY_REPO_SORT_DIRECTION, null),
+            SortDirection.DESCENDING,
+        )
+    }
+
     private companion object {
         const val KEY_THEME = "theme_mode"
         const val KEY_ACCENT = "accent"
@@ -75,5 +99,13 @@ class SettingsRepository(context: Context) {
         const val KEY_SORT_DIRECTION = "file_sort_direction"
         const val KEY_REPO_SORT_FIELD = "repo_sort_field"
         const val KEY_REPO_SORT_DIRECTION = "repo_sort_direction"
+        val ALLOWED_KEYS = setOf(
+            KEY_THEME,
+            KEY_ACCENT,
+            KEY_SORT_FIELD,
+            KEY_SORT_DIRECTION,
+            KEY_REPO_SORT_FIELD,
+            KEY_REPO_SORT_DIRECTION,
+        )
     }
 }

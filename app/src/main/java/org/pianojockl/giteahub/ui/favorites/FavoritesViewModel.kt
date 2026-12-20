@@ -12,8 +12,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.model.Favorite
-import org.pianojockl.giteahub.data.model.FileSortField
 import org.pianojockl.giteahub.data.model.OfflineSnapshot
+import org.pianojockl.giteahub.data.model.RepoSortField
 import org.pianojockl.giteahub.data.model.SortDirection
 import org.pianojockl.giteahub.data.offline.OfflineStore
 import org.pianojockl.giteahub.data.settings.SettingsRepository
@@ -25,7 +25,7 @@ class FavoritesViewModel(
     private val offline: OfflineStore,
 ) : ViewModel() {
 
-    val sortField: StateFlow<FileSortField> = settings.repoSortField
+    val sortField: StateFlow<RepoSortField> = settings.repoSortField
     val sortDirection: StateFlow<SortDirection> = settings.repoSortDirection
 
     val favorites: StateFlow<List<Favorite>> = combine(
@@ -49,12 +49,16 @@ class FavoritesViewModel(
     private val _removed = MutableStateFlow<String?>(null)
     val removed: StateFlow<String?> = _removed.asStateFlow()
 
-    fun setSortField(field: FileSortField) {
+    fun setSortField(field: RepoSortField) {
         settings.setRepoSortField(field)
-        // Older favorites may not have size metadata yet; populate it on demand.
-        if (field == FileSortField.SIZE && favorites.value.any { it.sizeKb == 0L }) {
-            refresh()
+        // Older favorites may not have size/stars/forks metadata yet; populate it on demand.
+        val needsMetadata = when (field) {
+            RepoSortField.SIZE -> favorites.value.any { it.sizeKb == 0L }
+            RepoSortField.STARS, RepoSortField.FORKS ->
+                favorites.value.any { it.stars == 0L && it.forks == 0L }
+            else -> false
         }
+        if (needsMetadata) refresh()
     }
 
     fun setSortDirection(direction: SortDirection) {

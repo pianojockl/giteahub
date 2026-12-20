@@ -10,6 +10,7 @@ import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.RepoInfo
 import org.pianojockl.giteahub.data.model.RepoRef
+import org.pianojockl.giteahub.data.model.TreeListing
 import java.io.InputStream
 
 /** A readable error from a forge API. */
@@ -33,6 +34,9 @@ interface ForgeApi {
     suspend fun getRepository(ref: RepoRef): RepoInfo
     suspend fun getLatestCommit(ref: RepoRef, branch: String): CommitInfo?
     suspend fun listDirectory(ref: RepoRef, refName: String, path: String): List<RepoEntry>
+
+    /** Recursive file tree for the file finder; [TreeListing.truncated] is true when incomplete. */
+    suspend fun listTree(ref: RepoRef, refName: String): TreeListing
     suspend fun getFileBytes(ref: RepoRef, refName: String, path: String): FilePayload
 
     /** Streams raw file bytes into [sink] without an in-memory size limit. */
@@ -62,6 +66,15 @@ interface ForgeApi {
     suspend fun listAccountRepos(): List<RepoCandidate>
     suspend fun listRefs(ref: RepoRef): RefSet
     suspend fun listCommits(ref: RepoRef, refName: String, page: Int, perPage: Int): List<CommitInfo>
+
+    /** Commit history filtered to one file path (for "History for this file"). */
+    suspend fun listCommitsForPath(
+        ref: RepoRef,
+        refName: String,
+        path: String,
+        page: Int,
+        perPage: Int,
+    ): List<CommitInfo>
     suspend fun getCommit(ref: RepoRef, sha: String): CommitDetail
     suspend fun getPathLastModified(ref: RepoRef, refName: String, path: String): Long?
 
@@ -88,4 +101,6 @@ internal object ForgeLimits {
     const val GITHUB_REF_PAGE_SIZE = 100
     const val COMMITS_PER_PAGE = 30
     const val GRAPHQL_DATE_BATCH = 25
+    const val GITEA_TREE_PAGE_SIZE = 1000
+    const val TREE_MAX_PAGES = 20
 }

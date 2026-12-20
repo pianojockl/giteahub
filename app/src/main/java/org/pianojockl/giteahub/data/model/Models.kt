@@ -27,6 +27,13 @@ data class RepoInfo(
     val updatedAt: Long?,
     val isPrivate: Boolean,
     val sizeKb: Long = 0,
+    val stars: Long = 0,
+    val forks: Long = 0,
+)
+
+data class TreeListing(
+    val entries: List<RepoEntry> = emptyList(),
+    val truncated: Boolean = false,
 )
 
 data class RepoEntry(
@@ -102,6 +109,8 @@ data class Account(
     val kind: ForgeKind,
     val serverUrl: String,
     val username: String,
+    /** False for accounts restored from a backup whose token still has to be entered. */
+    val hasToken: Boolean = true,
     /** True when an opt-in write token is stored for this account. */
     val canWrite: Boolean = false,
 )
@@ -175,6 +184,8 @@ data class Favorite(
     val addedAt: Long,
     /** Repository size in KB as reported by the forge. */
     val sizeKb: Long = 0,
+    val stars: Long = 0,
+    val forks: Long = 0,
 ) {
     /** The timestamp used for the merged "last modified" ordering. */
     val sortTimestamp: Long get() = lastCommitAt ?: updatedAt ?: 0L

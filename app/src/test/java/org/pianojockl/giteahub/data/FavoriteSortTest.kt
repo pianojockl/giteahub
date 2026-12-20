@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.pianojockl.giteahub.data.model.Favorite
-import org.pianojockl.giteahub.data.model.FileSortField
+import org.pianojockl.giteahub.data.model.RepoSortField
 import org.pianojockl.giteahub.data.model.ForgeKind
 import org.pianojockl.giteahub.data.model.SortDirection
 
@@ -17,6 +17,8 @@ class FavoriteSortTest {
         updated: Long? = null,
         owner: String = "owner",
         sizeKb: Long = 0,
+        stars: Long = 0,
+        forks: Long = 0,
     ) = Favorite(
         id = id,
         kind = ForgeKind.GITHUB,
@@ -36,6 +38,8 @@ class FavoriteSortTest {
         lastError = null,
         addedAt = 0,
         sizeKb = sizeKb,
+        stars = stars,
+        forks = forks,
     )
 
     @Test
@@ -65,19 +69,45 @@ class FavoriteSortTest {
         )
         assertEquals(
             listOf("alpha", "beta", "middle", "zeta"),
-            sortFavorites(items, FileSortField.NAME, SortDirection.ASCENDING).map { it.repo },
+            sortFavorites(items, RepoSortField.NAME, SortDirection.ASCENDING).map { it.repo },
         )
         assertEquals(
             listOf("zeta", "middle", "beta", "alpha"),
-            sortFavorites(items, FileSortField.NAME, SortDirection.DESCENDING).map { it.repo },
+            sortFavorites(items, RepoSortField.NAME, SortDirection.DESCENDING).map { it.repo },
         )
         assertEquals(
             listOf("zeta", "beta", "middle", "alpha"),
-            sortFavorites(items, FileSortField.SIZE, SortDirection.ASCENDING).map { it.repo },
+            sortFavorites(items, RepoSortField.SIZE, SortDirection.ASCENDING).map { it.repo },
         )
         assertEquals(
             listOf("alpha", "beta", "middle", "zeta"),
-            sortFavorites(items, FileSortField.SIZE, SortDirection.DESCENDING).map { it.repo },
+            sortFavorites(items, RepoSortField.SIZE, SortDirection.DESCENDING).map { it.repo },
         )
     }
+    @Test
+    fun sortsRepositoriesByStarsAndForks() {
+        val items = listOf(
+            favorite(1, "zeta", stars = 20, forks = 5, owner = "b"),
+            favorite(2, "alpha", stars = 300, forks = 8, owner = "a"),
+            favorite(3, "beta", stars = 20, forks = 2, owner = "a"),
+        )
+        assertEquals(
+            listOf("alpha", "beta", "zeta"),
+            sortFavorites(items, RepoSortField.STARS, SortDirection.DESCENDING).map { it.repo },
+        )
+        // Equal star counts fall back to A-Z even in ascending order.
+        assertEquals(
+            listOf("beta", "zeta", "alpha"),
+            sortFavorites(items, RepoSortField.STARS, SortDirection.ASCENDING).map { it.repo },
+        )
+        assertEquals(
+            listOf("alpha", "zeta", "beta"),
+            sortFavorites(items, RepoSortField.FORKS, SortDirection.DESCENDING).map { it.repo },
+        )
+        assertEquals(
+            listOf("beta", "zeta", "alpha"),
+            sortFavorites(items, RepoSortField.FORKS, SortDirection.ASCENDING).map { it.repo },
+        )
+    }
+
 }

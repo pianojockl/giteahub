@@ -89,6 +89,21 @@ class RepoViewModel(
     private val _hasMoreCommits = MutableStateFlow(false)
     val hasMoreCommits: StateFlow<Boolean> = _hasMoreCommits.asStateFlow()
 
+    private val _treeEntries = MutableStateFlow<List<RepoEntry>>(emptyList())
+    val treeEntries: StateFlow<List<RepoEntry>> = _treeEntries.asStateFlow()
+
+    private val _treeLoading = MutableStateFlow(false)
+    val treeLoading: StateFlow<Boolean> = _treeLoading.asStateFlow()
+
+    private val _treeError = MutableStateFlow<String?>(null)
+    val treeError: StateFlow<String?> = _treeError.asStateFlow()
+
+    private val _treeTruncated = MutableStateFlow(false)
+    val treeTruncated: StateFlow<Boolean> = _treeTruncated.asStateFlow()
+
+    private var treeRequest = 0
+    private var treeLoadedRef: String? = null
+
     private var dirRequest = 0
     private var readmeRequest = 0
     private var datesRequest = 0
@@ -224,6 +239,7 @@ class RepoViewModel(
     fun onRepositoryChanged() {
         dateCache.clear()
         historyRef = null
+        treeLoadedRef = null
         // Keep the current list, order and dates visible until replacements arrive.
         loadDirectory(_path.value, force = true, keepCurrent = true)
         loadReadme(force = true)
@@ -233,6 +249,7 @@ class RepoViewModel(
     fun refresh() {
         dateCache.clear()
         historyRef = null
+        treeLoadedRef = null
         // Keep the current list, order and dates visible until replacements arrive.
         loadDirectory(_path.value, force = true, keepCurrent = true)
         loadReadme(force = true)
@@ -283,6 +300,12 @@ class RepoViewModel(
         _datesError.value = null
         ++datesRequest
         historyRef = null
+        ++treeRequest
+        treeLoadedRef = null
+        _treeEntries.value = emptyList()
+        _treeLoading.value = false
+        _treeError.value = null
+        _treeTruncated.value = false
         ++commitsRequest
         _commits.value = emptyList()
         _commitsLoading.value = false
@@ -293,6 +316,32 @@ class RepoViewModel(
         loadDirectory("")
         loadReadme()
         if (_tab.value == 2) loadCommits(reset = true)
+    }
+
+    /** Loads the recursive file tree for the file finder, cached for 10 minutes. */
+    fun loadTree(force: Boolean = false) {
+        val ref = _currentRef.value
+        if (ref.isBlank()) return
+        if (!force && treeLoadedRef == ref && _treeError.value == null) return
+        if (_treeLoading.value && !force) return
+        val request = ++treeRequest
+        _treeLoading.value = true
+        _treeError.value = null
+        viewModelScope.launch {
+            val result = runCatching { repositories.listTree(favoriteId, ref, forceRefresh = force) }
+            if (request != treeRequest || ref != _currentRef.value) return@launch
+            result
+                .onSuccess { listing ->
+                    _treeEntries.value = listing.entries.sortedWith(
+                        compareBy<RepoEntry> { it.path.count { ch -> ch == '/' } }
+                            .thenBy { it.path.lowercase() },
+                    )
+                    _treeTruncated.value = listing.truncated
+                    treeLoadedRef = ref
+                }
+                .onFailure { _treeError.value = friendlyMessage(it) }
+            _treeLoading.value = false
+        }
     }
 
     fun loadCommits(reset: Boolean) {

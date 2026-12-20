@@ -20,6 +20,7 @@ import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.OfflineSnapshot
 import org.pianojockl.giteahub.data.model.OfflineStatus
 import org.pianojockl.giteahub.data.model.RepoEntry
+import org.pianojockl.giteahub.data.model.TreeListing
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -220,6 +221,28 @@ class OfflineStore(
                     lastModifiedAt = file.lastModified().takeIf { it > 0 },
                 )
             }
+        }
+
+    suspend fun listTree(favoriteId: Long, refName: String): TreeListing? =
+        withContext(Dispatchers.IO) {
+            readySnapshot(favoriteId, refName) ?: return@withContext null
+            val root = runCatching { snapshotDir(favoriteId).canonicalFile }.getOrNull()
+                ?: return@withContext null
+            if (!root.isDirectory) return@withContext null
+            val entries = mutableListOf<RepoEntry>()
+            root.walkTopDown().drop(1).forEach { file ->
+                val relative = runCatching { file.relativeTo(root).invariantSeparatorsPath }.getOrNull()
+                    ?: return@forEach
+                if (relative.isBlank()) return@forEach
+                entries += RepoEntry(
+                    name = file.name,
+                    path = relative,
+                    isDirectory = file.isDirectory,
+                    size = if (file.isFile) file.length() else null,
+                    lastModifiedAt = file.lastModified().takeIf { it > 0 },
+                )
+            }
+            TreeListing(entries = entries, truncated = false)
         }
 
     suspend fun readFile(favoriteId: Long, refName: String, path: String): SnapshotFile? =

@@ -27,10 +27,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +74,8 @@ import org.pianojockl.giteahub.data.FileTypes
 import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.FilePayload
 import org.pianojockl.giteahub.ui.components.ErrorBanner
+import org.pianojockl.giteahub.ui.components.copyToClipboard
+import org.pianojockl.giteahub.ui.components.openInBrowser
 import org.pianojockl.giteahub.ui.components.LoadingBox
 import org.pianojockl.giteahub.ui.markdown.MarkdownView
 import java.io.File
@@ -81,7 +89,9 @@ fun FileScreen(
     loadFile: suspend (String) -> FilePayload,
     streamFile: suspend ((InputStream) -> Unit) -> Unit,
     canEdit: Boolean,
+    webUrl: String?,
     onEdit: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenPdf: () -> Unit,
     onOpenFile: (String) -> Unit,
     onRetry: () -> Unit,
@@ -94,6 +104,7 @@ fun FileScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollState = rememberScrollState()
     var transferInProgress by remember { mutableStateOf(false) }
+    var overflowOpen by remember { mutableStateOf(false) }
 
     val payload = state.payload()
     val tooLarge = state as? FileUiState.TooLarge
@@ -237,6 +248,39 @@ fun FileScreen(
                             Icons.Filled.Download,
                             contentDescription = if (tooLarge != null) "Download large file" else "Save a copy",
                         )
+                    }
+                    Box {
+                        IconButton(onClick = { overflowOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "More file actions")
+                        }
+                        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("History for this file") },
+                                leadingIcon = { Icon(Icons.Filled.History, contentDescription = null) },
+                                onClick = {
+                                    overflowOpen = false
+                                    onOpenHistory()
+                                },
+                            )
+                            if (webUrl != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Open in browser") },
+                                    leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        openInBrowser(context, webUrl)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Copy URL") },
+                                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        copyToClipboard(context, "File URL", webUrl)
+                                    },
+                                )
+                            }
+                        }
                     }
                 },
             )

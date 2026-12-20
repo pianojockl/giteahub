@@ -17,8 +17,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         EditDraftEntity::class,
         CommitCacheEntity::class,
         CommitDetailCacheEntity::class,
+        TreeCacheEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class GiteaHubDatabase : RoomDatabase() {
@@ -85,11 +86,24 @@ abstract class GiteaHubDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `favorites` ADD COLUMN `stars` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `favorites` ADD COLUMN `forks` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `tree_cache` (" +
+                        "`favoriteId` INTEGER NOT NULL, `ref` TEXT NOT NULL, " +
+                        "`entriesJson` TEXT NOT NULL, `truncated` INTEGER NOT NULL, `fetchedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`favoriteId`, `ref`))",
+                )
+            }
+        }
+
         fun create(context: Context): GiteaHubDatabase =
             androidx.room.Room.databaseBuilder(
                 context.applicationContext,
                 GiteaHubDatabase::class.java,
                 "giteahub.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
     }
 }

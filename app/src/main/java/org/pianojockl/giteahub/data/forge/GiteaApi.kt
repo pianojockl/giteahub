@@ -16,6 +16,7 @@ import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.RepoInfo
 import org.pianojockl.giteahub.data.model.RepoRef
+import org.pianojockl.giteahub.data.model.TreeListing
 import okhttp3.OkHttpClient
 import java.io.InputStream
 
@@ -54,6 +55,8 @@ internal class GiteaApi(
             updatedAt = parseDate(obj.str("updated_at")) ?: parseDate(obj.str("created_at")),
             isPrivate = obj.bool("private"),
             sizeKb = obj.long("size") ?: 0L,
+            stars = obj.long("stars_count") ?: 0L,
+            forks = obj.long("forks_count") ?: 0L,
         )
     }
 
@@ -107,6 +110,43 @@ internal class GiteaApi(
                 isSubmodule = type == "submodule",
             )
         }
+    }
+
+    override suspend fun listTree(ref: RepoRef, refName: String): TreeListing {
+        val entries = mutableListOf<RepoEntry>()
+        var collected = 0L
+        var total = -1L
+        var exhausted = false
+        for (page in 1..ForgeLimits.TREE_MAX_PAGES) {
+            val obj = http.getJson(
+                "${repoUrl(ref)}/git/trees/${enc(refName)}?recursive=true" +
+                    "&page=$page&per_page=${ForgeLimits.GITEA_TREE_PAGE_SIZE}",
+            ).asObjectOrNull() ?: break
+            val array = obj.arr("tree") ?: break
+            array.mapNotNullTo(entries) { element ->
+                val item = element as? JsonObject ?: return@mapNotNullTo null
+                val path = item.str("path") ?: return@mapNotNullTo null
+                val type = item.str("type").orEmpty()
+                RepoEntry(
+                    name = path.substringAfterLast('/'),
+                    path = path,
+                    isDirectory = type == "tree",
+                    size = item.long("size"),
+                    isSubmodule = type == "commit",
+                )
+            }
+            collected += array.size
+            obj.long("total_count")?.takeIf { it > 0 }?.let { total = it }
+            if (total > 0 && collected >= total) {
+                exhausted = true
+                break
+            }
+            if (array.size < ForgeLimits.GITEA_TREE_PAGE_SIZE) {
+                exhausted = true
+                break
+            }
+        }
+        return TreeListing(entries = entries, truncated = !exhausted)
     }
 
     override suspend fun getFileBytes(ref: RepoRef, refName: String, path: String): FilePayload {
@@ -220,6 +260,26 @@ internal class GiteaApi(
         val element = try {
             http.getJson(
                 "${repoUrl(ref)}/commits?sha=${enc(refName)}&limit=$perPage&page=$page" +
+                    "&stat=false&verification=false&files=false",
+            )
+        } catch (e: ForgeException) {
+            if (e.statusCode == 409) return emptyList()
+            throw e
+        }
+        val array = element as? JsonArray ?: return emptyList()
+        return array.mapNotNull { parseCommitElement(it) }
+    }
+
+    override suspend fun listCommitsForPath(
+        ref: RepoRef,
+        refName: String,
+        path: String,
+        page: Int,
+        perPage: Int,
+    ): List<CommitInfo> {
+        val element = try {
+            http.getJson(
+                "${repoUrl(ref)}/commits?sha=${enc(refName)}&path=${enc(path)}&limit=$perPage&page=$page" +
                     "&stat=false&verification=false&files=false",
             )
         } catch (e: ForgeException) {

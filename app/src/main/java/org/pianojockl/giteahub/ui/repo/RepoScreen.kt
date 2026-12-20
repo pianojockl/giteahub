@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -71,6 +72,7 @@ import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.FilePayload
 import org.pianojockl.giteahub.data.model.FileSortField
+import org.pianojockl.giteahub.data.model.ForgeKind
 import org.pianojockl.giteahub.data.model.RefKind
 import org.pianojockl.giteahub.data.model.RefSet
 import org.pianojockl.giteahub.data.model.RepoEntry
@@ -78,6 +80,8 @@ import org.pianojockl.giteahub.data.model.SortDirection
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.ForgeBadge
+import org.pianojockl.giteahub.ui.components.LinkMenuButton
+import org.pianojockl.giteahub.ui.components.LinkMenuCopyItem
 import org.pianojockl.giteahub.ui.components.LoadingBox
 import org.pianojockl.giteahub.ui.components.SortMenuButton
 import org.pianojockl.giteahub.ui.markdown.MarkdownView
@@ -106,6 +110,11 @@ fun RepoScreen(
     commitsLoadingMore: Boolean,
     commitsError: String?,
     hasMoreCommits: Boolean,
+    treeEntries: List<RepoEntry>,
+    treeLoading: Boolean,
+    treeError: String?,
+    treeTruncated: Boolean,
+    onLoadTree: (Boolean) -> Unit,
     loadImage: suspend (String) -> FilePayload,
     onLoadDirectory: (String) -> Unit,
     onSelectTab: (Int) -> Unit,
@@ -124,6 +133,16 @@ fun RepoScreen(
     modifier: Modifier = Modifier,
 ) {
     var showRefPicker by remember { mutableStateOf(false) }
+    var showFinder by remember { mutableStateOf(false) }
+    val repoUrl = favorite?.let { f ->
+        f.htmlUrl.ifBlank {
+            if (f.kind == ForgeKind.GITHUB) {
+                "https://github.com/${f.owner}/${f.repo}"
+            } else {
+                "${f.serverUrl.trimEnd('/')}/${f.owner}/${f.repo}"
+            }
+        }
+    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     BackHandler(enabled = tab == 0 && path.isNotBlank()) { onGoUp() }
@@ -140,6 +159,28 @@ fun RepoScreen(
                 onSelectRef(name)
             },
             onDismiss = { showRefPicker = false },
+        )
+    }
+
+    if (showFinder) {
+        FileFinderDialog(
+            entries = treeEntries,
+            loading = treeLoading,
+            error = treeError,
+            truncated = treeTruncated,
+            onRetry = { onLoadTree(true) },
+            onSelect = { entry ->
+                showFinder = false
+                when {
+                    entry.isDirectory -> {
+                        onSelectTab(0)
+                        onLoadDirectory(entry.path)
+                    }
+                    FileTypes.isPdf(entry.path) -> onOpenPdf(entry.path)
+                    else -> onOpenFile(entry.path)
+                }
+            },
+            onDismiss = { showFinder = false },
         )
     }
 
@@ -178,6 +219,20 @@ fun RepoScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            onLoadTree(false)
+                            showFinder = true
+                        },
+                    ) {
+                        Icon(Icons.Filled.Search, contentDescription = "Find file in repository")
+                    }
+                    if (repoUrl != null) {
+                        LinkMenuButton(
+                            url = repoUrl,
+                            copyItems = listOf(LinkMenuCopyItem("Copy repository URL", repoUrl)),
+                        )
+                    }
                     IconButton(onClick = onRefresh) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Refresh repository")
                     }
@@ -461,6 +516,8 @@ private fun SortControls(
             SortMenuButton(
                 field = field,
                 direction = direction,
+                options = FileSortField.entries,
+                optionLabel = { it.label },
                 onFieldChange = onFieldChange,
                 onDirectionChange = onDirectionChange,
                 modifier = Modifier.weight(1f),

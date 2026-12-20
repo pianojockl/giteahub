@@ -32,9 +32,29 @@ class AccountRepository(
 
     suspend fun tokenFor(id: Long): String? = withContext(Dispatchers.IO) {
         accountDao.getById(id)?.let { entity ->
+            if (entity.encryptedToken.isEmpty()) return@let null
             runCatching { CredentialCipher.decrypt(entity.encryptedToken) }.getOrNull()
         }
     }
+
+    /** Sets or replaces the read token for an account (also used for backups restored without tokens). */
+    suspend fun setReadToken(accountId: Long, rawToken: String): Result<Account> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val entity = accountDao.getById(accountId)
+                    ?: throw IllegalArgumentException("The selected account no longer exists.")
+                val token = rawToken.trim()
+                require(token.isNotEmpty()) { "An access token is required." }
+                val kind = ForgeKind.fromName(entity.kind)
+                val username = apiFactory.create(kind, entity.serverUrl, token).currentUsername()
+                require(username == entity.username) {
+                    "The token belongs to @$username, not @${entity.username}."
+                }
+                val encrypted = CredentialCipher.encrypt(token)
+                accountDao.updateReadToken(accountId, encrypted)
+                entity.copy(encryptedToken = encrypted).toAccount()
+            }
+        }
 
     /**
      * Returns the opt-in write token for an account, or null if editing is not enabled.
@@ -126,5 +146,6 @@ private fun AccountEntity.toAccount(): Account = Account(
     kind = ForgeKind.fromName(kind),
     serverUrl = serverUrl,
     username = username,
+    hasToken = encryptedToken.isNotEmpty(),
     canWrite = encryptedWriteToken != null,
 )

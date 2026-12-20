@@ -15,6 +15,21 @@ enum class FileSortField(val label: String) {
     }
 }
 
+enum class RepoSortField(val label: String) {
+    LAST_MODIFIED("Last modified"),
+    NAME("Name"),
+    SIZE("Size"),
+    STARS("Stars"),
+    FORKS("Forks"),
+
+    ;
+
+    companion object {
+        fun fromStorage(value: String?): RepoSortField =
+            entries.firstOrNull { it.name == value } ?: LAST_MODIFIED
+    }
+}
+
 enum class SortDirection(val label: String) {
     ASCENDING("Ascending"),
     DESCENDING("Descending"),

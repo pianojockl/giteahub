@@ -67,6 +67,7 @@ fun AccountsScreen(
     writeEvent: Long,
     onAdd: (ForgeKind, String, String, String?) -> Unit,
     onSetWriteToken: (Long, String?) -> Unit,
+    onSetReadToken: (Long, String) -> Unit,
     onDelete: (Long) -> Unit,
     onClearMessages: () -> Unit,
     onBack: () -> Unit,
@@ -82,6 +83,9 @@ fun AccountsScreen(
     var editingAccess by remember { mutableStateOf<Account?>(null) }
     var editWriteToken by remember { mutableStateOf("") }
     var editWriteVisible by remember { mutableStateOf(false) }
+    var settingReadTokenFor by remember { mutableStateOf<Account?>(null) }
+    var readTokenInput by remember { mutableStateOf("") }
+    var readTokenVisible by remember { mutableStateOf(false) }
 
     LaunchedEffect(addedEvent) {
         if (addedEvent > 0L) {
@@ -92,11 +96,57 @@ fun AccountsScreen(
         }
     }
     LaunchedEffect(writeEvent) {
-        if (writeEvent > 0L && editingAccess != null) {
+        if (writeEvent > 0L) {
             editingAccess = null
             editWriteToken = ""
             editWriteVisible = false
+            settingReadTokenFor = null
+            readTokenInput = ""
+            readTokenVisible = false
         }
+    }
+
+    settingReadTokenFor?.let { account ->
+        AlertDialog(
+            onDismissRequest = { if (!updatingWrite) settingReadTokenFor = null },
+            title = { Text("Set read token") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Account @${account.username} (${account.kind.label}) has no read token stored " +
+                            "(for example after restoring a backup). Enter a token for this account to use it again. " +
+                            "The token is validated and encrypted with the Android Keystore.",
+                    )
+                    OutlinedTextField(
+                        value = readTokenInput,
+                        onValueChange = { readTokenInput = it },
+                        label = { Text("Access token") },
+                        singleLine = true,
+                        visualTransformation = if (readTokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { readTokenVisible = !readTokenVisible }) {
+                                Icon(
+                                    if (readTokenVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (readTokenVisible) "Hide token" else "Show token",
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (error != null) ErrorBanner(error)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { onSetReadToken(account.id, readTokenInput) },
+                    enabled = !updatingWrite && readTokenInput.isNotBlank(),
+                ) { Text(if (updatingWrite) "Checking…" else "Save & verify") }
+            },
+            dismissButton = {
+                TextButton(onClick = { settingReadTokenFor = null }, enabled = !updatingWrite) { Text("Cancel") }
+            },
+        )
     }
 
     editingAccess?.let { account ->
@@ -235,20 +285,41 @@ fun AccountsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    if (account.canWrite) "Read + write · editing enabled" else "Read-only account",
+                                    when {
+                                        !account.hasToken -> "Token missing · enter a read token to use this account"
+                                        account.canWrite -> "Read + write · editing enabled"
+                                        else -> "Read-only account"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (account.canWrite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = when {
+                                        !account.hasToken -> MaterialTheme.colorScheme.error
+                                        account.canWrite -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                 )
                             }
-                            TextButton(
-                                onClick = {
-                                    onClearMessages()
-                                    editWriteToken = ""
-                                    editWriteVisible = false
-                                    editingAccess = account
-                                },
-                            ) {
-                                Text(if (account.canWrite) "Write: on" else "Write: off")
+                            if (account.hasToken) {
+                                TextButton(
+                                    onClick = {
+                                        onClearMessages()
+                                        editWriteToken = ""
+                                        editWriteVisible = false
+                                        editingAccess = account
+                                    },
+                                ) {
+                                    Text(if (account.canWrite) "Write: on" else "Write: off")
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = {
+                                        onClearMessages()
+                                        readTokenInput = ""
+                                        readTokenVisible = false
+                                        settingReadTokenFor = account
+                                    },
+                                ) {
+                                    Text("Set token")
+                                }
                             }
                             IconButton(onClick = { pendingDelete = account }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Remove account", tint = MaterialTheme.colorScheme.error)

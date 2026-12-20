@@ -29,6 +29,8 @@ data class FavoriteEntity(
     val addedAt: Long = System.currentTimeMillis(),
     /** Repository size in KB as reported by the forge. */
     val sizeKb: Long = 0,
+    val stars: Long = 0,
+    val forks: Long = 0,
 )
 
 @Entity(tableName = "accounts")
@@ -102,6 +104,16 @@ data class EditDraftEntity(
     val baseSha: String,
     val text: String,
     val updatedAt: Long,
+)
+
+/** Cached recursive file tree for the repository file finder. */
+@Entity(tableName = "tree_cache", primaryKeys = ["favoriteId", "ref"])
+data class TreeCacheEntity(
+    val favoriteId: Long,
+    val ref: String,
+    val entriesJson: String,
+    val truncated: Boolean,
+    val fetchedAt: Long,
 )
 
 /** Cached commit-list page for offline History. */

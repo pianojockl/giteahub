@@ -55,6 +55,8 @@ import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitFile
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
+import org.pianojockl.giteahub.ui.components.LinkMenuButton
+import org.pianojockl.giteahub.ui.components.LinkMenuCopyItem
 import org.pianojockl.giteahub.ui.components.LoadingBox
 import org.pianojockl.giteahub.ui.relativeTime
 
@@ -66,6 +68,7 @@ fun CommitScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val loadedDetail = (state as? CommitUiState.Loaded)?.detail
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -91,6 +94,19 @@ fun CommitScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    if (loadedDetail != null) {
+                        LinkMenuButton(
+                            url = loadedDetail.htmlUrl.takeIf { it.isNotBlank() },
+                            copyItems = buildList {
+                                if (loadedDetail.htmlUrl.isNotBlank()) {
+                                    add(LinkMenuCopyItem("Copy commit URL", loadedDetail.htmlUrl))
+                                }
+                                add(LinkMenuCopyItem("Copy SHA", loadedDetail.sha))
+                            },
+                        )
                     }
                 },
             )

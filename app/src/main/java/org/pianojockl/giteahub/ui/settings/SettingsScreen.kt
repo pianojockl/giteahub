@@ -2,6 +2,10 @@
 
 package org.pianojockl.giteahub.ui.settings
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -32,12 +36,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.pianojockl.giteahub.BuildConfig
@@ -50,11 +56,56 @@ fun SettingsScreen(
     accent: AppAccent,
     onThemeMode: (AppThemeMode) -> Unit,
     onAccent: (AppAccent) -> Unit,
+    onOpenStorage: () -> Unit,
     onOpenOffline: () -> Unit,
+    backupMessage: String?,
+    onExportBackup: (Uri) -> Unit,
+    onImportBackup: (Uri) -> Unit,
+    onBackupMessageShown: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var showLicenses by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<Uri?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> if (uri != null) onExportBackup(uri) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) pendingImport = uri }
+
+    LaunchedEffect(backupMessage) {
+        backupMessage?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            onBackupMessageShown()
+        }
+    }
+
+    pendingImport?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text("Restore backup?") },
+            text = {
+                Text(
+                    "Settings, favorites, accounts, and local drafts from this backup will be merged with " +
+                        "what is already on this device. Existing favorites and accounts are kept. Tokens and " +
+                        "offline snapshots are not part of backups; restored accounts need their tokens entered again.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingImport = null
+                        onImportBackup(uri)
+                    },
+                ) { Text("Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImport = null }) { Text("Cancel") }
+            },
+        )
+    }
 
     if (showLicenses) {
         AlertDialog(
@@ -126,6 +177,36 @@ fun SettingsScreen(
                                 onClick = { onAccent(option) },
                                 label = { Text(accentLabel(option)) },
                             )
+                        }
+                    }
+                }
+            }
+            item {
+                SettingsCard(title = "Storage & cache") {
+                    Text(
+                        "See how much space directory, file, date, history and diff caches use, and clear them individually.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = onOpenStorage) { Text("Manage storage & cache") }
+                }
+            }
+            item {
+                SettingsCard(title = "Backup & restore") {
+                    Text(
+                        "Export settings, favorites, account details and local drafts as JSON. Tokens, offline copies " +
+                            "and cached files are not included; re-enter tokens for restored accounts.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row {
+                        TextButton(onClick = { exportLauncher.launch("giteahub-backup.json") }) {
+                            Text("Export backup")
+                        }
+                        TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) {
+                            Text("Restore backup")
                         }
                     }
                 }

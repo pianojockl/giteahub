@@ -244,9 +244,9 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = "Roadmap") {
                     Text(
-                        "All initial roadmap items are implemented: offline snapshots, cached History, large-file streaming, " +
-                            "Markdown heading anchors and opt-in editing with conflict-safe commits. Possible future work: " +
-                            "jumping to anchors across files, creating/deleting files, and pull requests.",
+                        "Search/filter, file finder, cache management, backup/restore, file creation/upload/delete, " +
+                            "branch management and commit-to-new-branch pull requests are implemented. Possible future " +
+                            "work: configurable cache limits, PR review/merge, issues and notifications.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

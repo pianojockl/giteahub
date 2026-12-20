@@ -1030,7 +1030,7 @@ class RepositoryStore(
             }
             val newBranch = newBranchName.trim()
             validateBranchName(newBranch)
-            require(newBranch != baseBranch) { "Choose a new branch name different from "$baseBranch"." }
+            require(newBranch != baseBranch) { "Choose a new branch name different from '$baseBranch'." }
             val title = prTitle.trim().ifBlank { messageTrim.lineSequence().first().trim() }
                 .take(AuthoringLimits.MAX_PR_TITLE_CHARS)
             require(title.isNotBlank()) { "Enter a pull request title or a commit message." }
@@ -1083,7 +1083,7 @@ class RepositoryStore(
         runCatching {
             val name = branchName.trim()
             validateBranchName(name)
-            require(name != fromBranch) { "The new branch needs a different name from "$fromBranch"." }
+            require(name != fromBranch) { "The new branch needs a different name from '$fromBranch'." }
             val favorite = favoriteDao.getById(favoriteId)
                 ?: throw ForgeException(null, "This favorite no longer exists.")
             writeApiFor(favorite).createBranch(favorite.toRef(), name, fromBranch)

@@ -90,6 +90,7 @@ fun FileHistoryScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            val error = state.error
             if (state.loading) {
                 item(key = "loading") {
                     Row(
@@ -103,14 +104,14 @@ fun FileHistoryScreen(
                     }
                 }
             }
-            if (state.error != null && state.commits.isEmpty()) {
+            if (error != null && state.commits.isEmpty()) {
                 item(key = "error") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ErrorBanner(state.error)
+                        ErrorBanner(error)
                         TextButton(onClick = viewModel::retry) { Text("Try again") }
                     }
                 }
-            } else if (!state.loading && state.commits.isEmpty() && state.error == null) {
+            } else if (!state.loading && state.commits.isEmpty() && error == null) {
                 item(key = "empty") {
                     EmptyState(
                         title = "No commits found for this file",
@@ -121,11 +122,11 @@ fun FileHistoryScreen(
             items(state.commits, key = { it.sha }) { commit ->
                 FileCommitRow(commit = commit, onClick = { onOpenCommit(commit.sha) })
             }
-            if (state.error != null && state.commits.isNotEmpty()) {
+            if (error != null && state.commits.isNotEmpty()) {
                 item(key = "more-error") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            state.error,
+                            error,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

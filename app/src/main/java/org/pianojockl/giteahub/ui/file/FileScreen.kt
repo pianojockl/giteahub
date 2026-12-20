@@ -82,6 +82,7 @@ fun FileScreen(
     streamFile: suspend ((InputStream) -> Unit) -> Unit,
     canEdit: Boolean,
     onEdit: () -> Unit,
+    onOpenPdf: () -> Unit,
     onOpenFile: (String) -> Unit,
     onRetry: () -> Unit,
     onBack: () -> Unit,
@@ -289,13 +290,26 @@ fun FileScreen(
                     modifier = Modifier.fillMaxSize().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Binary file", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    val isPdf = FileTypes.isPdf(path)
                     Text(
-                        "${state.name} · ${FileTypes.formatSize(state.size)}. It cannot be displayed as text, " +
-                            "but you can save or share the exact file.",
+                        if (isPdf) "PDF document" else "Binary file",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        if (isPdf) {
+                            "${state.name} · ${FileTypes.formatSize(state.size)}. Open it in an external PDF viewer " +
+                                "without saving it first."
+                        } else {
+                            "${state.name} · ${FileTypes.formatSize(state.size)}. It cannot be displayed as text, " +
+                                "but you can save or share the exact file."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (isPdf) {
+                        Button(onClick = onOpenPdf, enabled = !transferInProgress) { Text("Open PDF") }
+                    }
                 }
                 is FileUiState.TooLarge -> Column(
                     modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -321,6 +335,9 @@ fun FileScreen(
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
                             Text("Streaming file…", modifier = Modifier.padding(start = 10.dp))
                         }
+                    }
+                    if (FileTypes.isPdf(path)) {
+                        Button(onClick = onOpenPdf, enabled = !transferInProgress) { Text("Open PDF") }
                     }
                     Button(
                         onClick = { if (!transferInProgress) saveLauncher.launch(state.name) },

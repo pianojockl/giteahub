@@ -140,16 +140,18 @@ class RepoViewModel(
         _entries.value = sortRepoEntries(dated, sort, dates)
     }
 
-    fun loadDirectory(path: String, force: Boolean = false) {
+    fun loadDirectory(path: String, force: Boolean = false, keepCurrent: Boolean = false) {
         val ref = _currentRef.value
         if (ref.isBlank()) return
         // Request counters prevent a slow earlier response from overwriting a newer directory.
         val request = ++dirRequest
         ++datesRequest
         _path.value = path
-        rawEntries = emptyList()
-        entryDates = emptyMap()
-        _entries.value = emptyList()
+        if (!keepCurrent) {
+            rawEntries = emptyList()
+            entryDates = emptyMap()
+            _entries.value = emptyList()
+        }
         _loading.value = true
         _error.value = null
         _datesLoading.value = false
@@ -163,6 +165,7 @@ class RepoViewModel(
                 .onSuccess {
                     rawEntries = it
                     _loading.value = false
+                    // Keep existing dates sorted while replacement dates are fetched.
                     publishEntries()
                     if (sortField.value == FileSortField.LAST_MODIFIED) ensureDates(force = force)
                 }
@@ -179,7 +182,7 @@ class RepoViewModel(
         if (ref.isBlank() || rawEntries.isEmpty()) return
         val key = "$ref|$path"
         val cached = dateCache[key]
-        if (cached != null) {
+        if (!force && cached != null) {
             entryDates = cached
             _datesLoading.value = false
             _datesError.value = null
@@ -190,8 +193,8 @@ class RepoViewModel(
         val entriesSnapshot = rawEntries
         _datesLoading.value = true
         _datesError.value = null
-        entryDates = emptyMap()
-        publishEntries()
+        // Do not clear entryDates here: the previous sort order and date labels remain
+        // visible until the replacement dates have actually been loaded.
         viewModelScope.launch {
             val result = runCatching {
                 repositories.entryDates(favoriteId, ref, entriesSnapshot, forceRefresh = force)
@@ -221,7 +224,8 @@ class RepoViewModel(
     fun onRepositoryChanged() {
         dateCache.clear()
         historyRef = null
-        loadDirectory(_path.value, force = true)
+        // Keep the current list, order and dates visible until replacements arrive.
+        loadDirectory(_path.value, force = true, keepCurrent = true)
         loadReadme(force = true)
         if (_tab.value == 2) loadCommits(reset = true)
     }
@@ -229,7 +233,8 @@ class RepoViewModel(
     fun refresh() {
         dateCache.clear()
         historyRef = null
-        loadDirectory(_path.value, force = true)
+        // Keep the current list, order and dates visible until replacements arrive.
+        loadDirectory(_path.value, force = true, keepCurrent = true)
         loadReadme(force = true)
         if (_tab.value == 2) loadCommits(reset = true)
     }

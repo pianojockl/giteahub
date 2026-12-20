@@ -15,6 +15,8 @@ class FileTypesTest {
         assertTrue(FileTypes.isMarkdown("CHANGELOG.MARKDOWN"))
         assertTrue(FileTypes.isImage("assets/photo.JPG"))
         assertFalse(FileTypes.isImage("vector.svg"))
+        assertTrue(FileTypes.isPdf("docs/paper.PDF"))
+        assertFalse(FileTypes.isPdf("README.md"))
         assertTrue(FileTypes.isKnownBinary("app/release.apk"))
         assertEquals("text/markdown", FileTypes.displayMime("README.md"))
     }

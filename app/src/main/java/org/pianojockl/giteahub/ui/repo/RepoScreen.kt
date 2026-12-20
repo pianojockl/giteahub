@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -109,6 +110,7 @@ fun RepoScreen(
     onLoadDirectory: (String) -> Unit,
     onSelectTab: (Int) -> Unit,
     onOpenFile: (String) -> Unit,
+    onOpenPdf: (String) -> Unit,
     onOpenCommit: (String) -> Unit,
     onGoUp: () -> Unit,
     onRefresh: () -> Unit,
@@ -273,7 +275,11 @@ fun RepoScreen(
                         datesLoading = datesLoading,
                         modifiedAt = if (sortField == FileSortField.LAST_MODIFIED) entry.lastModifiedAt else null,
                         onClick = {
-                            if (entry.isDirectory) onLoadDirectory(entry.path) else onOpenFile(entry.path)
+                            when {
+                                entry.isDirectory -> onLoadDirectory(entry.path)
+                                FileTypes.isPdf(entry.path) -> onOpenPdf(entry.path)
+                                else -> onOpenFile(entry.path)
+                            }
                         },
                     )
                 }
@@ -732,6 +738,7 @@ private fun entryIcon(entry: RepoEntry): ImageVector = when {
     entry.isSubmodule -> Icons.Filled.InsertDriveFile
     FileTypes.isMarkdown(entry.path) -> Icons.Filled.Description
     FileTypes.isImage(entry.path) -> Icons.Filled.Image
+    FileTypes.isPdf(entry.path) -> Icons.Filled.PictureAsPdf
     FileTypes.isKnownBinary(entry.path) -> Icons.Filled.InsertDriveFile
     else -> Icons.Filled.Code
 }

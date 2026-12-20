@@ -16,6 +16,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import org.pianojockl.giteahub.AppContainer
+import org.pianojockl.giteahub.data.FileTypes
 import org.pianojockl.giteahub.ui.accounts.AccountsScreen
 import org.pianojockl.giteahub.ui.accounts.AccountsViewModel
 import org.pianojockl.giteahub.ui.add.AddFavoriteScreen
@@ -30,6 +31,7 @@ import org.pianojockl.giteahub.ui.file.FileScreen
 import org.pianojockl.giteahub.ui.file.FileViewModel
 import org.pianojockl.giteahub.ui.offline.OfflineScreen
 import org.pianojockl.giteahub.ui.offline.OfflineViewModel
+import org.pianojockl.giteahub.ui.pdf.rememberPdfOpener
 import org.pianojockl.giteahub.ui.repo.RepoScreen
 import org.pianojockl.giteahub.ui.repo.RepoViewModel
 import org.pianojockl.giteahub.ui.settings.SettingsScreen
@@ -264,6 +266,7 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             LaunchedEffect(repoChanged) {
                 if (repoChanged > 0L) viewModel.onRepositoryChanged()
             }
+            val openPdf = rememberPdfOpener(container.repositories, favoriteId, ref)
 
             RepoScreen(
                 favorite = favorite,
@@ -289,7 +292,14 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 loadImage = { p -> container.repositories.readFile(favoriteId, p, ref) },
                 onLoadDirectory = viewModel::loadDirectory,
                 onSelectTab = viewModel::selectTab,
-                onOpenFile = { p -> navController.navigate(fileRoute(favoriteId, ref, p)) },
+                onOpenFile = { p ->
+                    if (FileTypes.isPdf(p)) {
+                        openPdf(p)
+                    } else {
+                        navController.navigate(fileRoute(favoriteId, ref, p))
+                    }
+                },
+                onOpenPdf = openPdf,
                 onOpenCommit = { sha -> navController.navigate(commitRoute(favoriteId, sha)) },
                 onGoUp = { viewModel.goUp() },
                 onRefresh = viewModel::refresh,
@@ -325,6 +335,7 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val refreshSignal by entry.savedStateHandle
                 .getStateFlow(FILE_EDITED_SIGNAL, 0L)
                 .collectAsStateWithLifecycle()
+            val openPdf = rememberPdfOpener(container.repositories, favoriteId, ref)
             LaunchedEffect(refreshSignal) {
                 if (refreshSignal > 0L) {
                     viewModel.load(force = true)
@@ -345,7 +356,14 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 },
                 canEdit = canEdit,
                 onEdit = { navController.navigate(editRoute(favoriteId, ref, path)) },
-                onOpenFile = { p -> navController.navigate(fileRoute(favoriteId, ref, p)) },
+                onOpenPdf = { openPdf(path) },
+                onOpenFile = { p ->
+                    if (FileTypes.isPdf(p)) {
+                        openPdf(p)
+                    } else {
+                        navController.navigate(fileRoute(favoriteId, ref, p))
+                    }
+                },
                 onRetry = { viewModel.load(force = true) },
                 onBack = { navController.popBackStack() },
             )

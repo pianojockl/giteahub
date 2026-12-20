@@ -29,6 +29,8 @@ object FileTypes {
 
     fun isImage(path: String): Boolean = extension(path) in IMAGE_EXTENSIONS
 
+    fun isPdf(path: String): Boolean = extension(path) == "pdf"
+
     fun isKnownBinary(path: String): Boolean = extension(path) in BINARY_EXTENSIONS
 
     fun displayMime(path: String): String = when (extension(path)) {

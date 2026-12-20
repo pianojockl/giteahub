@@ -526,9 +526,11 @@ class RepositoryStore(
         }
 
     /**
-     * Fetches last-commit dates for directory entries. Dates are cached persistently
-     * for seven days; missing or expired entries are refreshed. A signed-in GitHub
-     * account uses a batched GraphQL query, other accounts use cached REST lookups.
+     * Fetches last-commit dates for directory entries. Cached dates never expire on a
+     * timer: they are used until an explicit refresh (forceRefresh) loads replacements,
+     * and failed refreshes keep the previous dates. Only paths without a cache entry
+     * are fetched automatically. A signed-in GitHub account uses a batched GraphQL
+     * query, other accounts use cached REST lookups.
      */
     suspend fun entryDates(
         favoriteId: Long,
@@ -570,7 +572,9 @@ class RepositoryStore(
             val cached = cachedByPath[entry.path]
             if (cached != null) {
                 staleFallback[entry.path] = cached.lastModifiedAt
-                if (!forceRefresh && now - cached.fetchedAt < PATH_DATE_TTL_MS) {
+                // Cached dates stay valid until an explicit refresh replaces them.
+                // Only paths that have never been cached are fetched automatically.
+                if (!forceRefresh) {
                     cached.lastModifiedAt?.let { dates[entry.path] = it }
                     continue
                 }
@@ -836,7 +840,6 @@ class RepositoryStore(
         const val DIRECTORY_TTL_MS = 10 * 60 * 1000L
         const val FILE_TTL_MS = 30 * 60 * 1000L
         const val COMMIT_TTL_MS = 10 * 60 * 1000L
-        const val PATH_DATE_TTL_MS = 7 * 24 * 60 * 60 * 1000L
         const val FILE_CACHE_MAX_BYTES = 64L * 1024 * 1024
 
         fun repoKey(kind: ForgeKind, serverUrl: String, owner: String, repo: String): String =

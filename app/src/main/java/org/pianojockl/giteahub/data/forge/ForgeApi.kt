@@ -1,18 +1,30 @@
 package org.pianojockl.giteahub.data.forge
 
 import org.pianojockl.giteahub.data.model.CommitDetail
+import org.pianojockl.giteahub.data.model.CommitFile
 import org.pianojockl.giteahub.data.model.CommitInfo
+import org.pianojockl.giteahub.data.model.CommitStatus
 import org.pianojockl.giteahub.data.model.EditCommitResult
 import org.pianojockl.giteahub.data.model.EditableFile
 import org.pianojockl.giteahub.data.model.FileMetadata
 import org.pianojockl.giteahub.data.model.FilePayload
+import org.pianojockl.giteahub.data.model.IssueComment
+import org.pianojockl.giteahub.data.model.IssueDetail
+import org.pianojockl.giteahub.data.model.IssueSummary
+import org.pianojockl.giteahub.data.model.PullRequestDetail
 import org.pianojockl.giteahub.data.model.PullRequestResult
+import org.pianojockl.giteahub.data.model.PullRequestSummary
 import org.pianojockl.giteahub.data.model.RefSet
+import org.pianojockl.giteahub.data.model.ReleaseInfo
 import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.RepoInfo
 import org.pianojockl.giteahub.data.model.RepoRef
+import org.pianojockl.giteahub.data.model.RepositoryDetails
+import org.pianojockl.giteahub.data.model.SocialEntry
+import org.pianojockl.giteahub.data.model.SocialKind
 import org.pianojockl.giteahub.data.model.TreeListing
+import org.pianojockl.giteahub.data.model.UserSummary
 import java.io.InputStream
 
 /** A readable error from a forge API. */
@@ -121,6 +133,41 @@ interface ForgeApi {
      * requested path (null value = no commit touches it), or null if this forge/account
      * has no batch implementation and the caller should use [getPathLastModified].
      */
+    // Repository info and management
+    suspend fun getRepositoryDetails(ref: RepoRef): RepositoryDetails
+    suspend fun updateRepository(
+        ref: RepoRef, name: String, description: String, private: Boolean,
+        archived: Boolean, hasIssues: Boolean, hasWiki: Boolean, hasPullRequests: Boolean, defaultBranch: String,
+    ): RepositoryDetails
+    suspend fun updateTopics(ref: RepoRef, topics: List<String>): List<String>
+    suspend fun transferRepository(ref: RepoRef, newOwner: String)
+    suspend fun deleteRepository(ref: RepoRef)
+    suspend fun getLanguages(ref: RepoRef): Map<String, Long>
+    suspend fun listCollaborators(ref: RepoRef): List<UserSummary>
+    suspend fun addCollaborator(ref: RepoRef, username: String, permission: String)
+    suspend fun removeCollaborator(ref: RepoRef, username: String)
+    suspend fun getSocialList(ref: RepoRef, kind: SocialKind): List<SocialEntry>
+    suspend fun listWatchedRepos(): List<RepoCandidate>
+    suspend fun createRepository(owner: String?, name: String, description: String, private: Boolean): RepoCandidate
+    suspend fun setStar(ref: RepoRef, starred: Boolean)
+    suspend fun setWatch(ref: RepoRef, watching: Boolean)
+    suspend fun forkRepository(ref: RepoRef): RepoCandidate
+    suspend fun searchRepositories(query: String): List<RepoCandidate>
+    suspend fun searchIssues(query: String): List<IssueSummary>
+    suspend fun searchUsers(query: String, organizations: Boolean): List<UserSummary>
+    suspend fun listUnadoptedRepos(): List<String>
+    suspend fun adoptRepository(owner: String, repoName: String)
+    // Issues, pull requests, releases and commit status
+    suspend fun listIssues(ref: RepoRef, state: String): List<IssueSummary>
+    suspend fun getIssue(ref: RepoRef, number: Long): IssueDetail
+    suspend fun listIssueComments(ref: RepoRef, number: Long): List<IssueComment>
+    suspend fun listPullRequests(ref: RepoRef, state: String): List<PullRequestSummary>
+    suspend fun getPullRequest(ref: RepoRef, number: Long): PullRequestDetail
+    suspend fun getPullRequestDiff(ref: RepoRef, number: Long): List<CommitFile>
+    suspend fun listPullRequestCommits(ref: RepoRef, number: Long): List<CommitInfo>
+    suspend fun listReleases(ref: RepoRef): List<ReleaseInfo>
+    suspend fun getCommitStatus(ref: RepoRef, sha: String): CommitStatus?
+
     suspend fun getPathsLastModified(ref: RepoRef, refName: String, paths: List<String>): Map<String, Long?>?
 }
 

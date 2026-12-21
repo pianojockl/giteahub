@@ -89,6 +89,13 @@ internal class ForgeHttp(
         executeJsonRequest(request)
     }
 
+    suspend fun patchJson(url: String, jsonBody: String): JsonElement = withContext(Dispatchers.IO) {
+        val request = newRequestBuilder(url, "application/json")
+            .patch(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        executeJsonRequest(request)
+    }
+
     suspend fun deleteJson(url: String, jsonBody: String): JsonElement = withContext(Dispatchers.IO) {
         val request = newRequestBuilder(url, "application/json")
             .delete(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
@@ -96,9 +103,21 @@ internal class ForgeHttp(
         executeJsonRequest(request)
     }
 
-    suspend fun delete(url: String) = withContext(Dispatchers.IO) {
-        val request = newRequestBuilder(url, "application/json").delete().build()
-        executeRequest(request).use { response ->
+    suspend fun delete(url: String) = sendEmpty("DELETE", url)
+
+    suspend fun putEmpty(url: String) = sendEmpty("PUT", url)
+
+    suspend fun postEmpty(url: String) = sendEmpty("POST", url)
+
+    private suspend fun sendEmpty(method: String, url: String) = withContext(Dispatchers.IO) {
+        val empty = ByteArray(0).toRequestBody(null)
+        val builder = newRequestBuilder(url, "application/json")
+        when (method) {
+            "PUT" -> builder.put(empty)
+            "POST" -> builder.post(empty)
+            else -> builder.delete()
+        }
+        executeRequest(builder.build()).use { response ->
             val bytes = response.body?.let { readLimited(it.byteStream()) } ?: ByteArray(0)
             checkResponse(response, bytes)
         }
@@ -292,10 +311,34 @@ internal fun parseRepoSummary(element: JsonElement): RepoCandidate? {
     val obj = element as? JsonObject ?: return null
     val owner = obj.obj("owner")?.str("login") ?: obj.obj("owner")?.str("username") ?: return null
     val name = obj.str("name") ?: return null
+    val topics = obj.arr("topics")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
     return RepoCandidate(
         owner = owner,
         repo = name,
         description = obj.str("description").orEmpty(),
         htmlUrl = obj.str("html_url").orEmpty(),
+        defaultBranch = obj.str("default_branch")?.takeIf { it.isNotBlank() } ?: "main",
+        stars = obj.long("stargazers_count") ?: obj.long("stars_count") ?: 0L,
+        forks = obj.long("forks_count") ?: 0L,
+        isPrivate = obj.bool("private"),
+        isArchived = obj.bool("archived"),
+        isFork = obj.bool("fork"),
+        isTemplate = obj.bool("template"),
+        topics = topics,
+        language = obj.str("language")?.takeIf { it.isNotBlank() },
+        updatedAt = parseDate(obj.str("pushed_at")) ?: parseDate(obj.str("updated_at")),
+    )
+}
+
+internal fun parseUser(element: JsonElement): UserSummary? {
+    val obj = element as? JsonObject ?: return null
+    val login = obj.str("login") ?: obj.str("username") ?: obj.str("full_name")?.substringAfterLast('/') ?: return null
+    val type = obj.str("type").orEmpty()
+    return UserSummary(
+        login = login,
+        htmlUrl = obj.str("html_url").orEmpty(),
+        avatarUrl = obj.str("avatar_url"),
+        type = type.ifBlank { "User" },
+        isOrganization = type.equals("Organization", ignoreCase = true) || obj.bool("is_organization"),
     )
 }

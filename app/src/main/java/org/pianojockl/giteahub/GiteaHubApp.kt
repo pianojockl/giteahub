@@ -34,4 +34,5 @@ class AppContainer(context: Context) {
     val repositories = RepositoryStore(database, accounts, apiFactory, offline)
     val cacheManager = CacheManager(database)
     val backup = BackupManager(appContext, database, settings)
+    val visits = VisitStore(appContext)
 }

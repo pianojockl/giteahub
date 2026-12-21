@@ -32,6 +32,7 @@ import org.pianojockl.giteahub.data.forge.ForgeLimits
 import org.pianojockl.giteahub.data.forge.enc
 import org.pianojockl.giteahub.data.forge.encPath
 import org.pianojockl.giteahub.data.forge.encodeBase64Utf8
+import org.pianojockl.giteahub.data.model.*
 import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.EditCommitResult
@@ -1162,6 +1163,239 @@ class RepositoryStore(
             !name.contains("~") && !name.contains("^") && !name.contains(":") && !name.endsWith(".lock")
         ) { "The branch name contains characters that are not allowed." }
     }
+
+    // ---------------------------------------------------------------------
+    // Repository discovery, management, issues, pull requests and releases
+    // ---------------------------------------------------------------------
+
+    private suspend fun apiForAccount(accountId: Long): ForgeApi {
+        val entity = accounts.entity(accountId) ?: throw ForgeException(null, "The selected account no longer exists.")
+        val token = accounts.tokenFor(accountId)
+            ?: throw ForgeException(null, "This account has no read token. Enter one under Accounts first.")
+        return apiFactory.create(ForgeKind.fromName(entity.kind), entity.serverUrl, token)
+    }
+
+    private suspend fun accountEntity(accountId: Long) =
+        accounts.entity(accountId) ?: throw ForgeException(null, "The selected account no longer exists.")
+
+    suspend fun accountRepos(accountId: Long, source: RepoListSource): Result<List<RepoCandidate>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val api = apiForAccount(accountId)
+                when (source) {
+                    RepoListSource.MY -> api.listAccountRepos()
+                    RepoListSource.STARRED -> api.listStarred()
+                    RepoListSource.WATCHED -> api.listWatchedRepos()
+                    RepoListSource.MOST_VISITED -> emptyList()
+                }
+            }
+        }
+
+    suspend fun setStar(accountId: Long, owner: String, repo: String, starred: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val entity = accountEntity(accountId)
+                apiForAccount(accountId).setStar(
+                    RepoRef(ForgeKind.fromName(entity.kind), entity.serverUrl, owner, repo), starred,
+                )
+            }
+        }
+
+    suspend fun setWatch(accountId: Long, owner: String, repo: String, watching: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val entity = accountEntity(accountId)
+                apiForAccount(accountId).setWatch(
+                    RepoRef(ForgeKind.fromName(entity.kind), entity.serverUrl, owner, repo), watching,
+                )
+            }
+        }
+
+    suspend fun forkRepository(accountId: Long, owner: String, repo: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val entity = accountEntity(accountId)
+                val forked = apiForAccount(accountId).forkRepository(
+                    RepoRef(ForgeKind.fromName(entity.kind), entity.serverUrl, owner, repo),
+                )
+                "${forked.owner}/${forked.repo}"
+            }
+        }
+
+    suspend fun createRepository(
+        accountId: Long, owner: String?, name: String, description: String, private: Boolean,
+    ): Result<RepoCandidate> = withContext(Dispatchers.IO) {
+        runCatching {
+            val entity = accountEntity(accountId)
+            val kind = ForgeKind.fromName(entity.kind)
+            apiForAccount(accountId).createRepository(
+                owner?.trim()?.takeIf { it.isNotEmpty() }?.takeIf { !it.equals(entity.username, true) },
+                name.trim(), description.trim(), private,
+            ).copy(owner = owner?.trim()?.takeIf { it.isNotEmpty() } ?: entity.username, htmlUrl = "")
+                .let { repo ->
+                    val ownerName = owner?.trim()?.takeIf { it.isNotEmpty() } ?: entity.username
+                    repo.copy(
+                        owner = ownerName,
+                        htmlUrl = if (kind == ForgeKind.GITHUB) "https://github.com/$ownerName/${repo.repo}"
+                        else "${entity.serverUrl.trimEnd('/')}/$ownerName/${repo.repo}",
+                    )
+                }
+        }
+    }
+
+    suspend fun listUnadoptedRepos(accountId: Long): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching { apiForAccount(accountId).listUnadoptedRepos() }
+    }
+
+    suspend fun adoptRepository(accountId: Long, fullName: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val parts = fullName.trim().split('/')
+            require(parts.size == 2 && parts.all { it.isNotBlank() }) { "The unadopted entry must look like owner/repo." }
+            apiForAccount(accountId).adoptRepository(parts[0], parts[1])
+        }
+    }
+
+    suspend fun searchRepositories(accountId: Long, query: String): Result<List<RepoCandidate>> =
+        withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).searchRepositories(query.trim()) } }
+
+    suspend fun searchIssues(accountId: Long, query: String): Result<List<IssueSummary>> =
+        withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).searchIssues(query.trim()) } }
+
+    suspend fun searchUsers(accountId: Long, query: String, organizations: Boolean): Result<List<UserSummary>> =
+        withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).searchUsers(query.trim(), organizations) } }
+
+    /** Adds a repo found in Explore/browse to local favorites; uses the account when supplied. */
+    suspend fun addFavoriteFromRepo(repo: RepoCandidate, accountId: Long?): Result<Favorite> =
+        addFavorite(repo.htmlUrl, accountId)
+
+    private suspend fun apiForFavorite(favoriteId: Long): ForgeApi {
+        val favorite = favoriteDao.getById(favoriteId) ?: throw ForgeException(null, "This favorite no longer exists.")
+        return apiFor(favorite)
+    }
+
+    private suspend fun writeApiForFavorite(favoriteId: Long): Pair<FavoriteEntity, ForgeApi> {
+        val favorite = favoriteDao.getById(favoriteId) ?: throw ForgeException(null, "This favorite no longer exists.")
+        return favorite to writeApiFor(favorite)
+    }
+
+    suspend fun getRepositoryDetails(favoriteId: Long): RepositoryDetails =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).getRepositoryDetails(favoriteDao.getById(favoriteId)!!.toRef()) }
+
+    suspend fun getLanguages(favoriteId: Long): Map<String, Long> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).getLanguages(favoriteDao.getById(favoriteId)!!.toRef()) }
+
+    suspend fun getSocialList(favoriteId: Long, kind: SocialKind): List<SocialEntry> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).getSocialList(favoriteDao.getById(favoriteId)!!.toRef(), kind) }
+
+    suspend fun listReleases(favoriteId: Long): List<ReleaseInfo> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listReleases(favoriteDao.getById(favoriteId)!!.toRef()) }
+
+    suspend fun updateRepositoryAndTopics(
+        favoriteId: Long, name: String, description: String, private: Boolean,
+        archived: Boolean, hasIssues: Boolean, hasWiki: Boolean, hasPullRequests: Boolean,
+        defaultBranch: String, topics: List<String>,
+    ): Result<RepositoryDetails> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (favorite, api) = writeApiForFavorite(favoriteId)
+            val oldRef = favorite.toRef()
+            require(name.trim().isNotEmpty()) { "Repository name cannot be empty." }
+            require(defaultBranch.trim().isNotEmpty()) { "Default branch cannot be empty." }
+            val updated = api.updateRepository(
+                oldRef, name.trim(), description.trim(), private, archived, hasIssues, hasWiki, hasPullRequests, defaultBranch.trim(),
+            )
+            val newRef = RepoRef(
+                kind = ForgeKind.fromName(favorite.kind),
+                serverUrl = favorite.serverUrl,
+                owner = updated.owner.ifBlank { favorite.owner },
+                repo = updated.repo.ifBlank { favorite.repo },
+            )
+            val newTopics = runCatching { api.updateTopics(newRef, topics.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) }
+                .getOrDefault(topics)
+            val entity = favorite.copy(
+                owner = newRef.owner, repo = newRef.repo,
+                repoKey = repoKey(newRef.kind, newRef.serverUrl, newRef.owner, newRef.repo),
+                description = updated.description, defaultBranch = updated.defaultBranch,
+                htmlUrl = updated.htmlUrl, updatedAt = updated.updatedAt, sizeKb = updated.sizeKb,
+                stars = updated.stars, forks = updated.forks, fetchedAt = 0, lastError = null,
+            )
+            favoriteDao.update(entity)
+            cacheDao.deleteDirectoriesForFavorite(favoriteId)
+            cacheDao.deleteFilesForFavorite(favoriteId)
+            cacheDao.deleteTreeForFavorite(favoriteId)
+            updated.copy(topics = newTopics)
+        }
+    }
+
+    suspend fun transferRepository(favoriteId: Long, newOwner: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(newOwner.trim().isNotEmpty()) { "Enter the new owner's username." }
+            val (favorite, api) = writeApiForFavorite(favoriteId)
+            api.transferRepository(favorite.toRef(), newOwner.trim())
+        }
+    }
+
+    suspend fun deleteRepository(favoriteId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (favorite, api) = writeApiForFavorite(favoriteId)
+            api.deleteRepository(favorite.toRef())
+            removeFavorite(favoriteId)
+        }
+    }
+
+    suspend fun listCollaborators(favoriteId: Long): List<UserSummary> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listCollaborators(favoriteDao.getById(favoriteId)!!.toRef()) }
+
+    suspend fun addCollaborator(favoriteId: Long, username: String, permission: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(username.trim().isNotEmpty()) { "Enter a username." }
+                val (favorite, api) = writeApiForFavorite(favoriteId)
+                api.addCollaborator(favorite.toRef(), username.trim(), permission)
+            }
+        }
+
+    suspend fun removeCollaborator(favoriteId: Long, username: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (favorite, api) = writeApiForFavorite(favoriteId)
+                api.removeCollaborator(favorite.toRef(), username)
+            }
+        }
+
+    suspend fun listIssues(favoriteId: Long, state: String): List<IssueSummary> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listIssues(favoriteDao.getById(favoriteId)!!.toRef(), state) }
+
+    suspend fun getIssue(favoriteId: Long, number: Long): IssueDetail =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).getIssue(favoriteDao.getById(favoriteId)!!.toRef(), number) }
+
+    suspend fun listIssueComments(favoriteId: Long, number: Long): List<IssueComment> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listIssueComments(favoriteDao.getById(favoriteId)!!.toRef(), number) }
+
+    suspend fun listPullRequests(favoriteId: Long, state: String): List<PullRequestSummary> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listPullRequests(favoriteDao.getById(favoriteId)!!.toRef(), state) }
+
+    suspend fun getPullRequest(favoriteId: Long, number: Long): PullRequestDetail =
+        withContext(Dispatchers.IO) {
+            val ref = favoriteDao.getById(favoriteId)!!.toRef()
+            apiForFavorite(favoriteId).getPullRequest(ref, number)
+        }
+
+    suspend fun getPullRequestDiff(favoriteId: Long, number: Long): List<CommitFile> =
+        withContext(Dispatchers.IO) {
+            val ref = favoriteDao.getById(favoriteId)!!.toRef()
+            apiForFavorite(favoriteId).getPullRequestDiff(ref, number)
+        }
+
+    suspend fun listPullRequestCommits(favoriteId: Long, number: Long): List<CommitInfo> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listPullRequestCommits(favoriteDao.getById(favoriteId)!!.toRef(), number) }
+
+    suspend fun getCommitStatus(favoriteId: Long, sha: String): CommitStatus? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val ref = favoriteDao.getById(favoriteId)!!.toRef()
+                apiForFavorite(favoriteId).getCommitStatus(ref, sha)
+            }.getOrNull()
+        }
 
     // ---------------------------------------------------------------------
     // Helpers

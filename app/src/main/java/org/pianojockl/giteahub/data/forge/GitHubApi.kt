@@ -3,8 +3,13 @@ package org.pianojockl.giteahub.data.forge
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import org.pianojockl.giteahub.data.model.*
 import org.pianojockl.giteahub.data.model.CommitDetail
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.EditCommitResult
@@ -402,4 +407,177 @@ internal class GitHubApi(
             ?: throw ForgeException(null, "GitHub did not return commit details.")
         return meta.copy(files = parseGithubCommitFiles(obj))
     }
+    override suspend fun getRepositoryDetails(ref: RepoRef): RepositoryDetails =
+        parseRepositoryDetails(http.getJson(repoUrl(ref)).asObjectOrNull() ?: throw ForgeException(null, "Unexpected repository response from GitHub."))
+
+    override suspend fun updateRepository(
+        ref: RepoRef, name: String, description: String, private: Boolean,
+        archived: Boolean, hasIssues: Boolean, hasWiki: Boolean, hasPullRequests: Boolean, defaultBranch: String,
+    ): RepositoryDetails {
+        val body = buildJsonObject {
+            put("name", name); put("description", description); put("private", private)
+            put("archived", archived); put("has_issues", hasIssues); put("has_wiki", hasWiki)
+            put("has_pull_requests", hasPullRequests); put("default_branch", defaultBranch)
+        }.toString()
+        val obj = http.patchJson(repoUrl(ref), body).asObjectOrNull() ?: throw ForgeException(null, "Unexpected repository response from GitHub.")
+        return parseRepositoryDetails(obj)
+    }
+
+    override suspend fun updateTopics(ref: RepoRef, topics: List<String>): List<String> {
+        val body = buildJsonObject { put("names", buildJsonArray { topics.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) }.toString()
+        val obj = http.putJson("${repoUrl(ref)}/topics", body).asObjectOrNull() ?: return topics
+        return obj.arr("names")?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }.orEmpty()
+    }
+
+    override suspend fun transferRepository(ref: RepoRef, newOwner: String) {
+        http.postJson("${repoUrl(ref)}/transfer", buildJsonObject { put("new_owner", newOwner) }.toString())
+    }
+
+    override suspend fun deleteRepository(ref: RepoRef) {
+        http.delete(repoUrl(ref))
+    }
+
+    override suspend fun getLanguages(ref: RepoRef): Map<String, Long> =
+        (http.getJson("${repoUrl(ref)}/languages").asObjectOrNull() ?: return emptyMap())
+            .mapNotNull { (k, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.longOrNull?.let { k to it } }.toMap()
+
+    override suspend fun listCollaborators(ref: RepoRef): List<UserSummary> =
+        (http.getJson("${repoUrl(ref)}/collaborators?per_page=100") as? JsonArray).orEmpty().mapNotNull { parseUser(it) }
+
+    override suspend fun addCollaborator(ref: RepoRef, username: String, permission: String) {
+        val ghPermission = if (permission.equals("write", true)) "push" else permission
+        http.putJson("${repoUrl(ref)}/collaborators/${enc(username)}", buildJsonObject { put("permission", ghPermission) }.toString())
+    }
+
+    override suspend fun removeCollaborator(ref: RepoRef, username: String) {
+        http.delete("${repoUrl(ref)}/collaborators/${enc(username)}")
+    }
+
+    override suspend fun getSocialList(ref: RepoRef, kind: SocialKind): List<SocialEntry> {
+        val path = when (kind) {
+            SocialKind.STARS -> "stargazers"
+            SocialKind.WATCHERS -> "subscribers"
+            SocialKind.FORKS -> "forks"
+        }
+        val array = http.getJson("${repoUrl(ref)}/$path?per_page=100") as? JsonArray ?: return emptyList()
+        return array.mapNotNull { element ->
+            if (kind == SocialKind.FORKS) {
+                parseRepoSummary(element)?.let { SocialEntry("${it.owner}/${it.repo}", it.description.takeIf { d -> d.isNotBlank() }, it.htmlUrl) }
+            } else {
+                parseUser(element)?.let { SocialEntry(it.login, it.type, it.htmlUrl) }
+            }
+        }
+    }
+
+    override suspend fun listWatchedRepos(): List<RepoCandidate> =
+        candidatePages("$api/user/subscriptions?per_page=${ForgeLimits.REPO_PAGE_SIZE}")
+
+    override suspend fun createRepository(owner: String?, name: String, description: String, private: Boolean): RepoCandidate {
+        val body = buildJsonObject { put("name", name); put("description", description); put("private", private) }.toString()
+        val url = if (owner.isNullOrBlank()) "$api/user/repos" else "$api/orgs/${enc(owner)}/repos"
+        val obj = http.postJson(url, body).asObjectOrNull() ?: throw ForgeException(null, "Unexpected response from GitHub while creating the repository.")
+        return parseRepoSummary(obj) ?: throw ForgeException(null, "GitHub did not return the new repository.")
+    }
+
+    override suspend fun setStar(ref: RepoRef, starred: Boolean) {
+        val url = "$api/user/starred/${enc(ref.owner)}/${enc(ref.repo)}"
+        if (starred) http.putEmpty(url) else http.delete(url)
+    }
+
+    override suspend fun setWatch(ref: RepoRef, watching: Boolean) {
+        if (watching) {
+            http.putJson("${repoUrl(ref)}/subscription", buildJsonObject { put("subscribed", true); put("ignored", false) }.toString())
+        } else {
+            http.delete("${repoUrl(ref)}/subscription")
+        }
+    }
+
+    override suspend fun forkRepository(ref: RepoRef): RepoCandidate {
+        val obj = http.postJson("${repoUrl(ref)}/forks", "{}").asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected response from GitHub while forking.")
+        return parseRepoSummary(obj) ?: throw ForgeException(null, "GitHub did not return the forked repository.")
+    }
+
+    override suspend fun searchRepositories(query: String): List<RepoCandidate> {
+        val obj = http.getJson("$api/search/repositories?q=${enc(query)}&per_page=30").asObjectOrNull() ?: return emptyList()
+        return obj.arr("items")?.mapNotNull { parseRepoSummary(it) }.orEmpty()
+    }
+
+    override suspend fun searchIssues(query: String): List<IssueSummary> {
+        val obj = http.getJson("$api/search/issues?q=${enc(query)}&per_page=30").asObjectOrNull() ?: return emptyList()
+        return obj.arr("items")?.mapNotNull { (it as? JsonObject)?.let { o -> parseIssueSummary(o) } }.orEmpty()
+    }
+
+    override suspend fun searchUsers(query: String, organizations: Boolean): List<UserSummary> {
+        val q = if (organizations) "$query type:org" else query
+        val obj = http.getJson("$api/search/users?q=${enc(q)}&per_page=30").asObjectOrNull() ?: return emptyList()
+        return obj.arr("items")?.mapNotNull { parseUser(it) }.orEmpty()
+            .filter { !organizations || it.isOrganization || it.type.equals("Organization", true) }
+    }
+
+    override suspend fun listUnadoptedRepos(): List<String> =
+        throw ForgeException(null, "Unadopted repositories are only available for Gitea/Forgejo admin accounts.")
+
+    override suspend fun adoptRepository(owner: String, repoName: String) {
+        throw ForgeException(null, "Unadopted repositories are only available for Gitea/Forgejo admin accounts.")
+    }
+
+    override suspend fun listIssues(ref: RepoRef, state: String): List<IssueSummary> =
+        (http.getJson("${repoUrl(ref)}/issues?state=${enc(state)}&per_page=30") as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.let { o -> parseIssueSummary(o) } }
+            .filter { !it.isPullRequest }
+
+    override suspend fun getIssue(ref: RepoRef, number: Long): IssueDetail =
+        parseIssueDetail(http.getJson("${repoUrl(ref)}/issues/$number").asObjectOrNull() ?: throw ForgeException(null, "Unexpected issue response from GitHub."))
+
+    override suspend fun listIssueComments(ref: RepoRef, number: Long): List<IssueComment> =
+        (http.getJson("${repoUrl(ref)}/issues/$number/comments?per_page=50") as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.let { o -> parseIssueComment(o) } }
+
+    override suspend fun listPullRequests(ref: RepoRef, state: String): List<PullRequestSummary> =
+        (http.getJson("${repoUrl(ref)}/pulls?state=${enc(state)}&per_page=30") as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.let { o -> parsePullRequestSummary(o) } }
+
+    override suspend fun getPullRequest(ref: RepoRef, number: Long): PullRequestDetail =
+        parsePullRequestDetail(http.getJson("${repoUrl(ref)}/pulls/$number").asObjectOrNull() ?: throw ForgeException(null, "Unexpected pull request response from GitHub."))
+
+    override suspend fun getPullRequestDiff(ref: RepoRef, number: Long): List<CommitFile> =
+        parseUnifiedDiff(http.getText("${repoUrl(ref)}/pulls/$number", "application/vnd.github.diff"))
+
+    override suspend fun listPullRequestCommits(ref: RepoRef, number: Long): List<CommitInfo> =
+        (http.getJson("${repoUrl(ref)}/pulls/$number/commits?per_page=30") as? JsonArray).orEmpty().mapNotNull { parseCommitElement(it) }
+
+    override suspend fun listReleases(ref: RepoRef): List<ReleaseInfo> {
+        val array = http.getJson("${repoUrl(ref)}/releases?per_page=30") as? JsonArray ?: return emptyList()
+        return array.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val tag = obj.str("tag_name") ?: return@mapNotNull null
+            val base = "https://github.com/${ref.owner}/${ref.repo}"
+            ReleaseInfo(
+                id = obj.long("id") ?: 0L,
+                tagName = tag,
+                name = obj.str("name").orEmpty().ifBlank { tag },
+                body = obj.str("body").orEmpty(),
+                isDraft = obj.bool("draft"),
+                isPrerelease = obj.bool("prerelease"),
+                htmlUrl = obj.str("html_url").orEmpty(),
+                publishedAt = parseDate(obj.str("published_at")) ?: parseDate(obj.str("created_at")),
+                author = obj.obj("author")?.str("login").orEmpty(),
+                sourceZipUrl = "$base/archive/refs/tags/${encPath(tag)}.zip",
+                sourceTarUrl = "$base/archive/refs/tags/${encPath(tag)}.tar.gz",
+                assets = obj.arr("assets")?.mapNotNull { a ->
+                    val asset = a as? JsonObject ?: return@mapNotNull null
+                    ReleaseAsset(
+                        name = asset.str("name") ?: return@mapNotNull null,
+                        size = asset.long("size") ?: 0L,
+                        downloadUrl = asset.str("browser_download_url"),
+                    )
+                }.orEmpty(),
+            )
+        }
+    }
+
+    override suspend fun getCommitStatus(ref: RepoRef, sha: String): CommitStatus? =
+        runCatching { parseCommitStatus(http.getJson("${repoUrl(ref)}/commits/${enc(sha)}/status").asObjectOrNull() ?: error("empty")) }.getOrNull()
+
 }

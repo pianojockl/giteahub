@@ -66,7 +66,153 @@ data class RepoCandidate(
     val repo: String,
     val description: String,
     val htmlUrl: String,
+    val defaultBranch: String = "main",
+    val stars: Long = 0,
+    val forks: Long = 0,
+    val isPrivate: Boolean = false,
+    val isArchived: Boolean = false,
+    val isFork: Boolean = false,
+    val isTemplate: Boolean = false,
+    val topics: List<String> = emptyList(),
+    val language: String? = null,
+    val updatedAt: Long? = null,
 )
+
+data class UserSummary(
+    val login: String,
+    val htmlUrl: String,
+    val avatarUrl: String? = null,
+    val type: String = "User",
+    val isOrganization: Boolean = false,
+)
+
+data class RepositoryDetails(
+    val owner: String,
+    val repo: String,
+    val description: String,
+    val htmlUrl: String,
+    val defaultBranch: String,
+    val isPrivate: Boolean,
+    val isArchived: Boolean,
+    val isFork: Boolean,
+    val isTemplate: Boolean,
+    val stars: Long,
+    val forks: Long,
+    val watchers: Long,
+    val openIssues: Long,
+    val topics: List<String>,
+    val language: String?,
+    val sizeKb: Long,
+    val updatedAt: Long?,
+    val parent: String? = null,
+    val canAdmin: Boolean = false,
+)
+
+enum class SocialKind(val label: String) { STARS("Stargazers"), WATCHERS("Watchers"), FORKS("Forks") }
+
+data class SocialEntry(
+    val title: String,
+    val subtitle: String?,
+    val htmlUrl: String,
+)
+
+data class IssueSummary(
+    val number: Long,
+    val title: String,
+    val state: String,
+    val author: String,
+    val updatedAt: Long?,
+    val htmlUrl: String,
+    val isPullRequest: Boolean = false,
+    val repository: String? = null,
+    val commentCount: Int = 0,
+)
+
+data class IssueDetail(
+    val summary: IssueSummary,
+    val body: String,
+    val createdAt: Long?,
+    val labels: List<String>,
+)
+
+data class IssueComment(
+    val author: String,
+    val body: String,
+    val createdAt: Long?,
+)
+
+data class PullRequestSummary(
+    val number: Long,
+    val title: String,
+    val state: String,
+    val author: String,
+    val createdAt: Long?,
+    val updatedAt: Long?,
+    val htmlUrl: String,
+    val isDraft: Boolean = false,
+    val headRef: String = "",
+    val baseRef: String = "",
+)
+
+data class PullRequestDetail(
+    val summary: PullRequestSummary,
+    val body: String,
+    val merged: Boolean,
+    val mergeable: Boolean?,
+    val additions: Long,
+    val deletions: Long,
+    val changedFiles: Long,
+    val commitsCount: Long,
+    val headSha: String,
+    val baseSha: String,
+)
+
+data class ReleaseAsset(
+    val name: String,
+    val size: Long,
+    val downloadUrl: String?,
+)
+
+data class ReleaseInfo(
+    val id: Long,
+    val tagName: String,
+    val name: String,
+    val body: String,
+    val isDraft: Boolean,
+    val isPrerelease: Boolean,
+    val htmlUrl: String,
+    val publishedAt: Long?,
+    val author: String,
+    val sourceZipUrl: String?,
+    val sourceTarUrl: String?,
+    val assets: List<ReleaseAsset> = emptyList(),
+)
+
+data class CommitStatusItem(
+    val context: String,
+    val description: String,
+    val state: String,
+    val targetUrl: String?,
+)
+
+data class CommitStatus(
+    val state: String,
+    val statuses: List<CommitStatusItem>,
+)
+
+data class RepoSearchResults(
+    val repositories: List<RepoCandidate>,
+    val issues: List<IssueSummary>,
+    val users: List<UserSummary>,
+    val organizations: List<UserSummary>,
+)
+
+enum class RepoListSource(val label: String) {
+    MY("My repositories"),
+    STARRED("Starred"),
+    WATCHED("Watched"),
+    MOST_VISITED("Most visited"),
+}
 
 enum class RefKind { BRANCH, TAG }
 

@@ -415,4 +415,115 @@ class ForgeApiTest {
         assertEquals("token gitea-token", request.getHeader("Authorization"))
     }
 
+
+    @Test
+    fun githubPullRequestDiffReleasesStatusAndRepositoryDetails() {
+        runBlocking {
+            val diff = """
+                diff --git a/a.txt b/a.txt
+                --- a/a.txt
+                +++ b/a.txt
+                @@ -1 +1 @@
+                -old
+                +new
+            """.trimIndent()
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/vnd.github.diff").setBody(diff))
+            server.enqueue(
+                MockResponse().setBody(
+                    """[{"id":1,"tag_name":"v1.0","name":"First","body":"Notes","draft":false,"prerelease":false,"html_url":"https://github.com/owner/repo/releases/tag/v1.0","published_at":"2026-12-18T12:00:00Z","author":{"login":"alice"},"assets":[{"name":"app.apk","size":1234,"browser_download_url":"https://github.com/owner/repo/releases/download/v1.0/app.apk"}]}]""",
+                ),
+            )
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"state":"success","statuses":[{"context":"ci/build","description":"Passed","state":"success","target_url":"https://ci/1"}]}""",
+                ),
+            )
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"owner":{"login":"owner"},"name":"repo","description":"D","html_url":"https://github.com/owner/repo","default_branch":"main","stargazers_count":9,"forks_count":2,"subscribers_count":4,"open_issues_count":1,"topics":["topic"],"language":"Kotlin","permissions":{"admin":true}}""",
+                ),
+            )
+            server.enqueue(MockResponse().setResponseCode(404).setBody("""{"message":"Not Found"}"""))
+
+            val api = GitHubApi(client, "tok", apiBase())
+            val files = api.getPullRequestDiff(ref, 3)
+            assertEquals(1, files.size)
+            assertEquals("a.txt", files.single().filename)
+
+            val releases = api.listReleases(ref)
+            assertEquals(1, releases.size)
+            assertEquals("v1.0", releases.single().tagName)
+            assertEquals("alice", releases.single().author)
+            assertEquals("https://github.com/owner/repo/archive/refs/tags/v1.0.zip", releases.single().sourceZipUrl)
+            assertEquals("app.apk", releases.single().assets.single().name)
+
+            val status = api.getCommitStatus(ref, "abc")
+            assertEquals("success", status?.state)
+            assertEquals("ci/build", status?.statuses?.single()?.context)
+
+            val details = api.getRepositoryDetails(ref)
+            assertEquals("main", details.defaultBranch)
+            assertEquals(9L, details.stars)
+            assertEquals(listOf("topic"), details.topics)
+            assertTrue(details.canAdmin)
+            assertEquals(null, api.getCommitStatus(ref, "missing"))
+
+            val diffRequest = server.takeRequest()
+            assertEquals("/repos/owner/repo/pulls/3", diffRequest.path)
+            assertEquals("application/vnd.github.diff", diffRequest.getHeader("Accept"))
+            assertEquals("/repos/owner/repo/releases?per_page=30", server.takeRequest().path)
+            assertEquals("/repos/owner/repo/commits/abc/status", server.takeRequest().path)
+            assertEquals("/repos/owner/repo", server.takeRequest().path)
+            assertEquals("/repos/owner/repo/commits/missing/status", server.takeRequest().path)
+        }
+    }
+
+    @Test
+    fun giteaSearchManagementAndUnadopted() {
+        runBlocking {
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"ok":true,"data":[{"owner":{"username":"a"},"name":"cat","description":"Cats","stars_count":5,"topics":["cats"]}]}""",
+                ),
+            )
+            server.enqueue(
+                MockResponse().setBody(
+                    """[{"number":2,"title":"Bug","state":"open","user":{"login":"bob"},"repository":{"full_name":"a/cat"},"html_url":"https://gitea/a/cat/issues/2"}]""",
+                ),
+            )
+            server.enqueue(
+                MockResponse().setBody("""[{"login":"carol","type":"User","html_url":"https://gitea/carol"}]"""),
+            )
+            server.enqueue(MockResponse().setBody("""[{"login":"acme","type":"Organization","html_url":"https://gitea/acme"}]"""))
+            server.enqueue(MockResponse().setBody("""["acme/old","acme/older"]"""))
+            server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+
+            val api = GiteaApi(client, server.url("/").toString().trimEnd('/'), "gtok")
+            val giteaRef = ref.copy(kind = ForgeKind.GITEA, serverUrl = server.url("/").toString().trimEnd('/'))
+
+            val repos = api.searchRepositories("cat")
+            assertEquals("cat", repos.single().repo)
+            assertEquals(5L, repos.single().stars)
+            assertEquals(listOf("cats"), repos.single().topics)
+
+            val issues = api.searchIssues("bug")
+            assertEquals(2L, issues.single().number)
+            assertEquals("a/cat", issues.single().repository)
+
+            assertEquals("carol", api.searchUsers("bob", organizations = false).single().login)
+            assertEquals("acme", api.searchUsers("acme", organizations = true).single().login)
+            assertEquals(listOf("acme/old", "acme/older"), api.listUnadoptedRepos())
+            api.adoptRepository("acme", "old")
+
+            assertEquals("/api/v1/repos/search?q=cat&limit=30", server.takeRequest().path)
+            assertEquals("/api/v1/repos/issues/search?q=bug&state=all&type=issues&limit=30", server.takeRequest().path)
+            assertEquals("/api/v1/users/search?q=bob&limit=30", server.takeRequest().path)
+            assertEquals("/api/v1/users/search?q=acme&limit=30", server.takeRequest().path)
+            assertEquals("/api/v1/admin/unadopted?limit=100", server.takeRequest().path)
+            val adopt = server.takeRequest()
+            assertEquals("POST", adopt.method)
+            assertEquals("/api/v1/admin/unadopted", adopt.path)
+        }
+    }
+
 }

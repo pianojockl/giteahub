@@ -96,7 +96,7 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
         when {
             state.loading -> LoadingBox(Modifier.padding(padding), "Loading releases…")
             state.error != null -> Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ErrorBanner(state.error)
+                state.error?.let { ErrorBanner(it) }
                 TextButton(onClick = viewModel::load) { Text("Try again") }
             }
             state.releases.isEmpty() -> EmptyState(

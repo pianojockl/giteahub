@@ -151,7 +151,7 @@ fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> U
             when {
                 state.loading -> LoadingBox(label = "Loading pull requests…")
                 state.error != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ErrorBanner(state.error)
+                    state.error?.let { ErrorBanner(it) }
                     TextButton(onClick = viewModel::retry) { Text("Try again") }
                 }
                 state.pulls.isEmpty() -> EmptyState(title = "No ${filter} pull requests", body = "No pull requests were returned for this repository.")
@@ -228,7 +228,7 @@ fun PullRequestDetailScreen(
         when {
             state.loading -> LoadingBox(Modifier.padding(padding), "Loading pull request…")
             state.error != null -> Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ErrorBanner(state.error)
+                state.error?.let { ErrorBanner(it) }
                 TextButton(onClick = viewModel::load) { Text("Try again") }
             }
             detail == null -> EmptyState(title = "Pull request unavailable", body = "No pull request details were returned.")

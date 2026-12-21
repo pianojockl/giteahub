@@ -244,9 +244,10 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = "Roadmap") {
                     Text(
-                        "Search/filter, file finder, cache management, backup/restore, file creation/upload/delete, " +
+                        "Dashboard, Explore, repository browsing/management, read-only issues/PRs/releases, commit status, " +
+                            "search/filter, file finder, cache management, backup/restore, file creation/upload/delete, " +
                             "branch management and commit-to-new-branch pull requests are implemented. Possible future " +
-                            "work: configurable cache limits, PR review/merge, issues and notifications.",
+                            "work: configurable cache limits, PR review/merge, issue creation/commenting and notifications.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

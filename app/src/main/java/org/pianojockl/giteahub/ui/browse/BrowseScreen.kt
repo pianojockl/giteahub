@@ -89,6 +89,7 @@ fun BrowseScreen(
     val unadopted by viewModel.unadopted.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val errorMessage = error
     val message by viewModel.message.collectAsStateWithLifecycle()
     val searched by viewModel.exploreSearched.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
@@ -158,7 +159,7 @@ fun BrowseScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (error != null) ErrorBanner(error)
+                    if (errorMessage != null) ErrorBanner(errorMessage)
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (unadopted.isEmpty() && !loading) Text("No unadopted repositories found.")
                     unadopted.forEach { name ->
@@ -266,8 +267,8 @@ fun BrowseScreen(
                         ) { Icon(Icons.Filled.Search, contentDescription = "Search") }
                     }
                 }
-                if (error != null) {
-                    item(key = "error") { ErrorBanner(error) }
+                if (errorMessage != null) {
+                    item(key = "error") { ErrorBanner(errorMessage) }
                 }
                 if (!searched && !loading) {
                     item(key = "explore-hint") {
@@ -410,8 +411,8 @@ fun BrowseScreen(
                                 }
                             }
                         }
-                        if (error != null) {
-                            item(key = "error") { ErrorBanner(error) }
+                        if (errorMessage != null) {
+                            item(key = "error") { ErrorBanner(errorMessage) }
                         }
                         val q = filterQuery.trim()
                         val filtered = accountRepos.filter { repo ->

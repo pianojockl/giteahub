@@ -7,10 +7,19 @@ read on any branch or tag.
 
 Built with Kotlin and Jetpack Compose, in the Catppuccin colour palette.
 
-## Features (0.6.0)
+## Features (0.7.0)
 
 - [x] Local favorites from GitHub and self-hosted Gitea/Forgejo, added by URL
 - [x] Browse an account's own/collaborator/organization repositories and its starred repositories, then add any of them to favorites
+- [x] **Dashboard:** a new start screen with a greeting, favorite/offline counts, quick links, recent favorites and the most-visited repositories (visit counts are tracked locally)
+- [x] **Explore:** search repositories, issues, users and organizations on the selected account's forge; open results in the browser, star/watch/fork or add repositories to favorites
+- [x] **Repository browser:** browse My repositories, Starred, Watched and Most visited sources for each account, with search/topic/archived/template filters, Add favorite, Star/Unstar, Watch/Unwatch, Fork and Create repository actions; Gitea/Forgejo admins can also adopt unadopted repositories
+- [x] **Repository settings:** edit name, description, private/archived flags, feature toggles (issues/wiki/pull requests), default branch and topics; list/add/remove collaborators; list stargazers/watchers/forks; transfer ownership; delete the repository (with confirmation)
+- [x] **Richer repository metadata:** archived/fork/private/template badges, topics, star/fork/watcher/open-issue counts and language percentages on the repository header
+- [x] **Read-only Issues:** list open/closed/all issues with comments and issue detail
+- [x] **Read-only Pull requests:** list open/closed/all PRs, view PR details, commits and the full file diff with syntax-coloured additions/removals (creating PRs is supported separately)
+- [x] **Releases:** read-only release list with notes and source ZIP/TAR and asset links opened in the browser
+- [x] **Commit status:** commit detail shows the forge's combined check state and individual contexts
 - [x] **Searchable, filterable, sortable favorites:** free-text search, forge and owner filters, and sorting by **last modified**, **name**, **size**, **stars** or **forks**, in ascending or descending order; the choice is remembered
 - [x] Favorites ranked by the latest default-branch commit, with cached timestamps and an approximate metadata fallback
 - [x] File browser with sorting by **name**, **size** or **last modified**, in ascending or descending order (folders stay first; the choice is remembered)
@@ -86,7 +95,8 @@ Editing is **off by default**. Add an optional **write token** when creating an 
 - Snapshots cover the default branch only; browsing another branch/tag offline requires caching it while online or refreshing after switching the snapshot's branch by changing the favorite's default branch upstream.
 - Offline History prefetches the newest three pages; older pages and unviewed diffs require a connection.
 - Editing supports existing UTF-8 text files up to 512 KB. New files can be text up to 512 KB or uploaded binary files up to 2 MB; binary files cannot be edited, renamed or downloaded in-app afterwards (view/share/download existing binaries as before). Renaming is not implemented. Protected branches and server-side rules still apply.
-- Pull request creation is supported, but reviewing, merging, closing or commenting on PRs and issues is not.
+- Pull request creation is supported, and PRs/issues/releases can be read, but reviewing, merging, closing, creating/commenting on issues and releases editing are not implemented. Repository collaboration management uses the opt-in write token.
+- Explore and repository browsing require a connected account with a read token; public unauthenticated search is not supported yet. Starred/Watched lists and star/watch toggles are best-effort and depend on the forge's API permissions.
 - File-scoped history is fetched live and is not cached for offline use.
 - Backups exclude tokens, offline snapshots, cached files and account write tokens. Restored accounts without tokens show *Set token* in Accounts; existing favorites/accounts are kept when restoring (merge, not replace).
 - This version previews text/image files up to 8 MB in memory; larger files can be downloaded/shared but not viewed in-app. PDFs open externally regardless of size. Commit diffs are capped at 8 MB and very large patches may be omitted by the forge.
@@ -108,12 +118,12 @@ Every successful run uploads a versioned APK as the `giteahub-debug` workflow ar
 Tags named `v*` also publish a GitHub Release. The debug signing key is cached in CI, so
 new builds install over older ones with `adb install -r`.
 
-Latest APK: [v0.6.0](https://github.com/pianojockl/giteahub/releases/latest), or download
-`giteahub-0.6.0-debug.apk` from the releases page and open it on the phone. With `gh`:
+Latest APK: [v0.7.0](https://github.com/pianojockl/giteahub/releases/latest), or download
+`giteahub-0.7.0-debug.apk` from the releases page and open it on the phone. With `gh`:
 
 ```sh
-gh release download v0.6.0 --repo pianojockl/giteahub --pattern '*.apk'
-adb install -r giteahub-0.6.0-debug.apk
+gh release download v0.7.0 --repo pianojockl/giteahub --pattern '*.apk'
+adb install -r giteahub-0.7.0-debug.apk
 ```
 
 Requires Android 8.0 (API 26) or newer; compiled and targeted against Android 17 (API 37).

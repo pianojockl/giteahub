@@ -143,7 +143,7 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
             when {
                 state.loading -> LoadingBox(label = "Loading issues…")
                 state.error != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ErrorBanner(state.error)
+                    state.error?.let { ErrorBanner(it) }
                     TextButton(onClick = viewModel::retry) { Text("Try again") }
                 }
                 state.issues.isEmpty() -> EmptyState(title = "No ${filter} issues", body = "No issues were returned for this repository.")
@@ -206,7 +206,7 @@ fun IssueDetailScreen(viewModel: IssueDetailViewModel, onBack: () -> Unit, modif
         when {
             state.loading -> LoadingBox(Modifier.padding(padding), "Loading issue…")
             state.error != null -> Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ErrorBanner(state.error)
+                state.error?.let { ErrorBanner(it) }
                 TextButton(onClick = viewModel::load) { Text("Try again") }
             }
             detail == null -> EmptyState(title = "Issue unavailable", body = "No issue details were returned.")

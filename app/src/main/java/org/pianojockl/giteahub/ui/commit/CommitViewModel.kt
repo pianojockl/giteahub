@@ -9,11 +9,12 @@ import kotlinx.coroutines.launch
 import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.CommitDetail
+import org.pianojockl.giteahub.data.model.CommitStatus
 
 sealed interface CommitUiState {
     data object Loading : CommitUiState
     data class Error(val message: String) : CommitUiState
-    data class Loaded(val detail: CommitDetail) : CommitUiState
+    data class Loaded(val detail: CommitDetail, val status: CommitStatus? = null) : CommitUiState
 }
 
 class CommitViewModel(
@@ -32,11 +33,11 @@ class CommitViewModel(
     fun load() {
         _state.value = CommitUiState.Loading
         viewModelScope.launch {
-            _state.value = runCatching { repositories.getCommitDetail(favoriteId, sha) }
-                .fold(
-                    onSuccess = { CommitUiState.Loaded(it) },
-                    onFailure = { CommitUiState.Error(friendlyMessage(it)) },
-                )
+            _state.value = runCatching {
+                val detail = repositories.getCommitDetail(favoriteId, sha)
+                val status = runCatching { repositories.getCommitStatus(favoriteId, sha) }.getOrNull()
+                CommitUiState.Loaded(detail, status)
+            }.getOrElse { CommitUiState.Error(friendlyMessage(it)) }
         }
     }
 }

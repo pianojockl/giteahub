@@ -23,6 +23,22 @@ import org.pianojockl.giteahub.ui.add.AddFavoriteScreen
 import org.pianojockl.giteahub.ui.add.AddFavoriteViewModel
 import org.pianojockl.giteahub.ui.commit.CommitScreen
 import org.pianojockl.giteahub.ui.commit.CommitViewModel
+import org.pianojockl.giteahub.ui.browse.BrowseScreen
+import org.pianojockl.giteahub.ui.browse.BrowseViewModel
+import org.pianojockl.giteahub.ui.dashboard.DashboardScreen
+import org.pianojockl.giteahub.ui.dashboard.DashboardViewModel
+import org.pianojockl.giteahub.ui.issues.IssueDetailScreen
+import org.pianojockl.giteahub.ui.issues.IssueDetailViewModel
+import org.pianojockl.giteahub.ui.issues.IssuesScreen
+import org.pianojockl.giteahub.ui.issues.IssuesViewModel
+import org.pianojockl.giteahub.ui.manage.RepoSettingsScreen
+import org.pianojockl.giteahub.ui.manage.RepoSettingsViewModel
+import org.pianojockl.giteahub.ui.pulls.PullRequestDetailScreen
+import org.pianojockl.giteahub.ui.pulls.PullRequestDetailViewModel
+import org.pianojockl.giteahub.ui.pulls.PullRequestsScreen
+import org.pianojockl.giteahub.ui.pulls.PullRequestsViewModel
+import org.pianojockl.giteahub.ui.releases.ReleasesScreen
+import org.pianojockl.giteahub.ui.releases.ReleasesViewModel
 import org.pianojockl.giteahub.ui.edit.CreateFileScreen
 import org.pianojockl.giteahub.ui.edit.CreateFileViewModel
 import org.pianojockl.giteahub.ui.edit.EditScreen
@@ -43,7 +59,15 @@ import org.pianojockl.giteahub.ui.storage.StorageScreen
 import org.pianojockl.giteahub.ui.storage.StorageViewModel
 import org.pianojockl.giteahub.ui.settings.SettingsViewModel
 
+private const val ROUTE_DASHBOARD = "dashboard"
 private const val ROUTE_FAVORITES = "favorites"
+private const val ROUTE_BROWSE = "browse?accountId={accountId}&accountMode={accountMode}"
+private const val ROUTE_RELEASES = "releases/{favoriteId}"
+private const val ROUTE_ISSUES = "issues/{favoriteId}"
+private const val ROUTE_ISSUE = "issue/{favoriteId}/{number}"
+private const val ROUTE_PULLS = "pulls/{favoriteId}"
+private const val ROUTE_PULL = "pull/{favoriteId}/{number}"
+private const val ROUTE_REPO_SETTINGS = "reposettings/{favoriteId}"
 private const val ROUTE_ADD = "add"
 private const val ROUTE_ACCOUNTS = "accounts"
 private const val ROUTE_SETTINGS = "settings"
@@ -59,10 +83,23 @@ private const val ARG_FAVORITE_ID = "favoriteId"
 private const val ARG_REF_TOKEN = "refToken"
 private const val ARG_PATH_TOKEN = "pathToken"
 private const val ARG_SHA = "sha"
+private const val ARG_NUMBER = "number"
+private const val ARG_ACCOUNT_ID = "accountId"
+private const val ARG_ACCOUNT_MODE = "accountMode"
 private const val FILE_EDITED_SIGNAL = "file_edited"
 private const val REPO_CHANGED_SIGNAL = "repo_changed"
 
 private fun repoRoute(favoriteId: Long): String = "repo/$favoriteId"
+
+private fun browseRoute(accountId: Long? = null, accountMode: Boolean = false): String =
+    "browse?accountId=${accountId ?: -1L}&accountMode=$accountMode"
+
+private fun releasesRoute(favoriteId: Long): String = "releases/$favoriteId"
+private fun issuesRoute(favoriteId: Long): String = "issues/$favoriteId"
+private fun issueRoute(favoriteId: Long, number: Long): String = "issue/$favoriteId/$number"
+private fun pullsRoute(favoriteId: Long): String = "pulls/$favoriteId"
+private fun pullRoute(favoriteId: Long, number: Long): String = "pull/$favoriteId/$number"
+private fun repoSettingsRoute(favoriteId: Long): String = "reposettings/$favoriteId"
 
 private fun fileRoute(favoriteId: Long, ref: String, path: String): String =
     "file/$favoriteId/${encodeToken(ref)}/${encodeToken(path)}"
@@ -97,9 +134,55 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
 
     NavHost(
         navController = navController,
-        startDestination = ROUTE_FAVORITES,
+        startDestination = ROUTE_DASHBOARD,
         modifier = modifier,
     ) {
+        composable(ROUTE_DASHBOARD) {
+            val factory = remember(container) {
+                viewModelFactory {
+                    initializer {
+                        DashboardViewModel(container.repositories, container.offline, container.visits)
+                    }
+                }
+            }
+            val viewModel: DashboardViewModel = viewModel(factory = factory)
+            DashboardScreen(
+                viewModel = viewModel,
+                onOpenFavorites = { navController.navigate(ROUTE_FAVORITES) },
+                onOpenRepo = { navController.navigate(repoRoute(it.id)) },
+                onOpenExplore = { navController.navigate(browseRoute()) },
+                onOpenOffline = { navController.navigate(ROUTE_OFFLINE) },
+                onOpenAccounts = { navController.navigate(ROUTE_ACCOUNTS) },
+                onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+            )
+        }
+
+        composable(
+            route = ROUTE_BROWSE,
+            arguments = listOf(
+                navArgument(ARG_ACCOUNT_ID) { type = NavType.LongType; defaultValue = -1L },
+                navArgument(ARG_ACCOUNT_MODE) { type = NavType.BoolType; defaultValue = false },
+            ),
+        ) { entry ->
+            val initialAccountId = (entry.arguments?.getLong(ARG_ACCOUNT_ID) ?: -1L).takeIf { it > 0L }
+            val initialAccountMode = entry.arguments?.getBoolean(ARG_ACCOUNT_MODE) ?: false
+            val factory = remember(container) {
+                viewModelFactory {
+                    initializer {
+                        BrowseViewModel(container.repositories, container.accounts, container.visits)
+                    }
+                }
+            }
+            val viewModel: BrowseViewModel = viewModel(factory = factory)
+            BrowseScreen(
+                viewModel = viewModel,
+                initialAccountId = initialAccountId,
+                initialAccountMode = initialAccountMode,
+                onOpenFavorite = { navController.navigate(repoRoute(it)) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
         composable(ROUTE_FAVORITES) {
             val factory = remember(container) {
                 viewModelFactory {
@@ -138,6 +221,13 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onOpenOffline = { navController.navigate(ROUTE_OFFLINE) },
                 onOpenAccounts = { navController.navigate(ROUTE_ACCOUNTS) },
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                onOpenDashboard = {
+                    navController.navigate(ROUTE_DASHBOARD) {
+                        popUpTo(ROUTE_DASHBOARD) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                },
+                onOpenExplore = { navController.navigate(browseRoute()) },
                 onMessageShown = viewModel::dismissMessage,
                 onRemovedShown = viewModel::dismissRemoved,
             )
@@ -271,7 +361,7 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val factory = remember(container, favoriteId) {
                 viewModelFactory {
                     initializer {
-                        RepoViewModel(container.repositories, container.settings, favoriteId)
+                        RepoViewModel(container.repositories, container.settings, favoriteId, container.visits)
                     }
                 }
             }
@@ -304,6 +394,8 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val treeError by viewModel.treeError.collectAsStateWithLifecycle()
             val treeTruncated by viewModel.treeTruncated.collectAsStateWithLifecycle()
             val canWrite by viewModel.canWrite.collectAsStateWithLifecycle()
+            val repositoryDetails by viewModel.repositoryDetails.collectAsStateWithLifecycle()
+            val languages by viewModel.languages.collectAsStateWithLifecycle()
             val branchBusy by viewModel.branchBusy.collectAsStateWithLifecycle()
             val branchError by viewModel.branchError.collectAsStateWithLifecycle()
             val branchMessage by viewModel.branchMessage.collectAsStateWithLifecycle()
@@ -316,6 +408,8 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 favorite = favorite,
                 ref = ref,
                 path = path,
+                repositoryDetails = repositoryDetails,
+                languages = languages,
                 entries = entries,
                 loading = loading,
                 error = error,
@@ -358,6 +452,10 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                     }
                 },
                 onOpenPdf = openPdf,
+                onOpenReleases = { navController.navigate(releasesRoute(favoriteId)) },
+                onOpenIssues = { navController.navigate(issuesRoute(favoriteId)) },
+                onOpenPullRequests = { navController.navigate(pullsRoute(favoriteId)) },
+                onOpenRepoSettings = { navController.navigate(repoSettingsRoute(favoriteId)) },
                 onOpenCommit = { sha -> navController.navigate(commitRoute(favoriteId, sha)) },
                 onGoUp = { viewModel.goUp() },
                 onRefresh = viewModel::refresh,
@@ -527,6 +625,112 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                         System.currentTimeMillis(),
                     )
                     navController.popBackStack()
+                },
+            )
+        }
+
+        composable(
+            route = ROUTE_RELEASES,
+            arguments = listOf(navArgument(ARG_FAVORITE_ID) { type = NavType.LongType }),
+        ) { entry ->
+            val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
+            val factory = remember(container, favoriteId) {
+                viewModelFactory { initializer { ReleasesViewModel(container.repositories, favoriteId) } }
+            }
+            val viewModel: ReleasesViewModel = viewModel(factory = factory)
+            ReleasesScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+        }
+
+        composable(
+            route = ROUTE_ISSUES,
+            arguments = listOf(navArgument(ARG_FAVORITE_ID) { type = NavType.LongType }),
+        ) { entry ->
+            val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
+            val factory = remember(container, favoriteId) {
+                viewModelFactory { initializer { IssuesViewModel(container.repositories, favoriteId) } }
+            }
+            val viewModel: IssuesViewModel = viewModel(factory = factory)
+            IssuesScreen(
+                viewModel = viewModel,
+                onOpenIssue = { number -> navController.navigate(issueRoute(favoriteId, number)) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = ROUTE_ISSUE,
+            arguments = listOf(
+                navArgument(ARG_FAVORITE_ID) { type = NavType.LongType },
+                navArgument(ARG_NUMBER) { type = NavType.LongType },
+            ),
+        ) { entry ->
+            val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
+            val number = entry.arguments?.getLong(ARG_NUMBER) ?: 0L
+            val factory = remember(container, favoriteId, number) {
+                viewModelFactory { initializer { IssueDetailViewModel(container.repositories, favoriteId, number) } }
+            }
+            val viewModel: IssueDetailViewModel = viewModel(factory = factory)
+            IssueDetailScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+        }
+
+        composable(
+            route = ROUTE_PULLS,
+            arguments = listOf(navArgument(ARG_FAVORITE_ID) { type = NavType.LongType }),
+        ) { entry ->
+            val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
+            val factory = remember(container, favoriteId) {
+                viewModelFactory { initializer { PullRequestsViewModel(container.repositories, favoriteId) } }
+            }
+            val viewModel: PullRequestsViewModel = viewModel(factory = factory)
+            PullRequestsScreen(
+                viewModel = viewModel,
+                onOpenPull = { number -> navController.navigate(pullRoute(favoriteId, number)) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = ROUTE_PULL,
+            arguments = listOf(
+                navArgument(ARG_FAVORITE_ID) { type = NavType.LongType },
+                navArgument(ARG_NUMBER) { type = NavType.LongType },
+            ),
+        ) { entry ->
+            val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
+            val number = entry.arguments?.getLong(ARG_NUMBER) ?: 0L
+            val factory = remember(container, favoriteId, number) {
+                viewModelFactory { initializer { PullRequestDetailViewModel(container.repositories, favoriteId, number) } }
+            }
+            val viewModel: PullRequestDetailViewModel = viewModel(factory = factory)
+            PullRequestDetailScreen(
+                viewModel = viewModel,
+                onOpenCommit = { sha -> navController.navigate(commitRoute(favoriteId, sha)) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = ROUTE_REPO_SETTINGS,
+            arguments = listOf(navArgument(ARG_FAVORITE_ID) { type = NavType.LongType }),
+        ) { entry ->
+            val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
+            val factory = remember(container, favoriteId) {
+                viewModelFactory { initializer { RepoSettingsViewModel(container.repositories, favoriteId) } }
+            }
+            val viewModel: RepoSettingsViewModel = viewModel(factory = factory)
+            RepoSettingsScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onRepoChanged = {
+                    navController.previousBackStackEntry?.savedStateHandle?.set(
+                        REPO_CHANGED_SIGNAL,
+                        System.currentTimeMillis(),
+                    )
+                },
+                onDeleted = {
+                    navController.navigate(ROUTE_FAVORITES) {
+                        popUpTo(ROUTE_DASHBOARD) { inclusive = false }
+                    }
                 },
             )
         }

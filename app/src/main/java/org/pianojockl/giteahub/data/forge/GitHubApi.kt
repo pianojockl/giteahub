@@ -437,9 +437,10 @@ internal class GitHubApi(
         http.delete(repoUrl(ref))
     }
 
-    override suspend fun getLanguages(ref: RepoRef): Map<String, Long> =
-        (http.getJson("${repoUrl(ref)}/languages").asObjectOrNull() ?: return emptyMap())
-            .mapNotNull { (k, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.longOrNull?.let { k to it } }.toMap()
+    override suspend fun getLanguages(ref: RepoRef): Map<String, Long> {
+        val obj = http.getJson("${repoUrl(ref)}/languages").asObjectOrNull() ?: return emptyMap()
+        return obj.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.longOrNull?.let { k to it } }.toMap()
+    }
 
     override suspend fun listCollaborators(ref: RepoRef): List<UserSummary> =
         (http.getJson("${repoUrl(ref)}/collaborators?per_page=100") as? JsonArray).orEmpty().mapNotNull { parseUser(it) }
@@ -462,9 +463,11 @@ internal class GitHubApi(
         val array = http.getJson("${repoUrl(ref)}/$path?per_page=100") as? JsonArray ?: return emptyList()
         return array.mapNotNull { element ->
             if (kind == SocialKind.FORKS) {
-                parseRepoSummary(element)?.let { SocialEntry("${it.owner}/${it.repo}", it.description.takeIf { d -> d.isNotBlank() }, it.htmlUrl) }
+                val repo = parseRepoSummary(element) ?: return@mapNotNull null
+                SocialEntry("${repo.owner}/${repo.repo}", repo.description.takeIf { d -> d.isNotBlank() }, repo.htmlUrl)
             } else {
-                parseUser(element)?.let { SocialEntry(it.login, it.type, it.htmlUrl) }
+                val user = parseUser(element) ?: return@mapNotNull null
+                SocialEntry(user.login, user.type, user.htmlUrl)
             }
         }
     }
@@ -511,7 +514,7 @@ internal class GitHubApi(
     override suspend fun searchUsers(query: String, organizations: Boolean): List<UserSummary> {
         val q = if (organizations) "$query type:org" else query
         val obj = http.getJson("$api/search/users?q=${enc(q)}&per_page=30").asObjectOrNull() ?: return emptyList()
-        return obj.arr("items")?.mapNotNull { parseUser(it) }.orEmpty()
+        return obj.arr("items").orEmpty().mapNotNull { parseUser(it) }
             .filter { !organizations || it.isOrganization || it.type.equals("Organization", true) }
     }
 

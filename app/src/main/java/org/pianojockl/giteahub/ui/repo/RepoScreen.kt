@@ -78,6 +78,7 @@ import org.pianojockl.giteahub.data.model.ForgeKind
 import org.pianojockl.giteahub.data.model.RefKind
 import org.pianojockl.giteahub.data.model.RefSet
 import org.pianojockl.giteahub.data.model.RepoEntry
+import org.pianojockl.giteahub.data.model.RepositoryDetails
 import org.pianojockl.giteahub.data.model.SortDirection
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
@@ -95,6 +96,8 @@ fun RepoScreen(
     favorite: Favorite?,
     ref: String,
     path: String,
+    repositoryDetails: RepositoryDetails?,
+    languages: Map<String, Long>,
     entries: List<RepoEntry>,
     loading: Boolean,
     error: String?,
@@ -131,6 +134,10 @@ fun RepoScreen(
     onSelectTab: (Int) -> Unit,
     onOpenFile: (String) -> Unit,
     onOpenPdf: (String) -> Unit,
+    onOpenReleases: () -> Unit,
+    onOpenIssues: () -> Unit,
+    onOpenPullRequests: () -> Unit,
+    onOpenRepoSettings: () -> Unit,
     onOpenCommit: (String) -> Unit,
     onGoUp: () -> Unit,
     onRefresh: () -> Unit,
@@ -264,30 +271,31 @@ fun RepoScreen(
                             copyItems = listOf(LinkMenuCopyItem("Copy repository URL", repoUrl)),
                         )
                     }
-                    if (canWrite) {
-                        Box {
-                            IconButton(onClick = { authoringMenuOpen = true }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "Authoring actions")
-                            }
-                            DropdownMenu(
-                                expanded = authoringMenuOpen,
-                                onDismissRequest = { authoringMenuOpen = false },
-                            ) {
+                    Box {
+                        IconButton(onClick = { authoringMenuOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Repository actions")
+                        }
+                        DropdownMenu(
+                            expanded = authoringMenuOpen,
+                            onDismissRequest = { authoringMenuOpen = false },
+                        ) {
+                            DropdownMenuItem(text = { Text("Releases") }, onClick = { authoringMenuOpen = false; onOpenReleases() })
+                            DropdownMenuItem(text = { Text("Issues") }, onClick = { authoringMenuOpen = false; onOpenIssues() })
+                            DropdownMenuItem(text = { Text("Pull requests") }, onClick = { authoringMenuOpen = false; onOpenPullRequests() })
+                            if (canWrite) {
+                                DropdownMenuItem(
+                                    text = { Text("Repository settings, collaborators & social") },
+                                    onClick = { authoringMenuOpen = false; onOpenRepoSettings() },
+                                )
                                 DropdownMenuItem(
                                     text = { Text("New text file") },
                                     leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                                    onClick = {
-                                        authoringMenuOpen = false
-                                        onNewFile()
-                                    },
+                                    onClick = { authoringMenuOpen = false; onNewFile() },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Upload file") },
                                     leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                                    onClick = {
-                                        authoringMenuOpen = false
-                                        onUploadFile()
-                                    },
+                                    onClick = { authoringMenuOpen = false; onUploadFile() },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Manage branches") },
@@ -327,6 +335,8 @@ fun RepoScreen(
                 RepoHeader(
                     favorite = favorite,
                     ref = ref,
+                    details = repositoryDetails,
+                    languages = languages,
                     onChooseRef = {
                         onLoadRefs()
                         showRefPicker = true
@@ -489,6 +499,8 @@ fun RepoScreen(
 private fun RepoHeader(
     favorite: Favorite,
     ref: String,
+    details: RepositoryDetails?,
+    languages: Map<String, Long>,
     onChooseRef: () -> Unit,
 ) {
     Card(
@@ -506,6 +518,43 @@ private fun RepoHeader(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+            }
+            if (details != null) {
+                val badges = buildList {
+                    if (details.isArchived) add("Archived")
+                    if (details.isFork) add("Fork")
+                    if (details.isPrivate) add("Private")
+                    if (details.isTemplate) add("Template")
+                }
+                if (badges.isNotEmpty()) {
+                    Spacer(Modifier.height(5.dp))
+                    Text(badges.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "★ ${details.stars} · Forks ${details.forks} · Watchers ${details.watchers} · Open issues ${details.openIssues}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (details.topics.isNotEmpty()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        "Topics: ${details.topics.joinToString(" · ")}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (languages.isNotEmpty()) {
+                    val total = languages.values.sum().coerceAtLeast(1L)
+                    val summary = languages.entries.sortedByDescending { it.value }.take(3).joinToString(" · ") {
+                        "${it.key} ${(it.value * 100 / total)}%"
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(summary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                details.parent?.let {
+                    Text("Fork of $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if (favorite.description.isNotBlank()) {
                 Spacer(Modifier.height(7.dp))

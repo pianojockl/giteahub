@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Close
@@ -94,6 +96,8 @@ fun FavoritesScreen(
     onOpenOffline: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDashboard: () -> Unit,
+    onOpenExplore: () -> Unit,
     onMessageShown: () -> Unit,
     onRemovedShown: () -> Unit,
     modifier: Modifier = Modifier,
@@ -159,7 +163,15 @@ fun FavoritesScreen(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
+                navigationIcon = {
+                    IconButton(onClick = onOpenDashboard) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Dashboard")
+                    }
+                },
                 actions = {
+                    IconButton(onClick = onOpenExplore) {
+                        Icon(Icons.Filled.Explore, contentDescription = "Explore repositories")
+                    }
                     if (refreshing) {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)

@@ -5,6 +5,7 @@ import android.content.Context
 import org.pianojockl.giteahub.data.AccountRepository
 import org.pianojockl.giteahub.data.CacheManager
 import org.pianojockl.giteahub.data.RepositoryStore
+import org.pianojockl.giteahub.data.VisitStore
 import org.pianojockl.giteahub.data.backup.BackupManager
 import org.pianojockl.giteahub.data.db.GiteaHubDatabase
 import org.pianojockl.giteahub.data.forge.ForgeApiFactory

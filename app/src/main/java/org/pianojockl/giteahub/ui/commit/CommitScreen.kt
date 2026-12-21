@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.pianojockl.giteahub.data.model.CommitDetail
+import org.pianojockl.giteahub.data.model.CommitStatus
 import org.pianojockl.giteahub.data.model.CommitFile
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
@@ -126,6 +127,7 @@ fun CommitScreen(
             }
             is CommitUiState.Loaded -> CommitContent(
                 detail = state.detail,
+                status = state.status,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -133,7 +135,7 @@ fun CommitScreen(
 }
 
 @Composable
-private fun CommitContent(detail: CommitDetail, modifier: Modifier = Modifier) {
+private fun CommitContent(detail: CommitDetail, status: CommitStatus?, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val addedColor = if (dark) Color(0xFFA6E3A1) else Color(0xFF40A02B)
     val removedColor = if (dark) Color(0xFFF38BA8) else Color(0xFFD20F39)
@@ -199,6 +201,26 @@ private fun CommitContent(detail: CommitDetail, modifier: Modifier = Modifier) {
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (status != null) {
+                        Spacer(Modifier.height(7.dp))
+                        Text(
+                            text = "Checks: ${status.state}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = when (status.state.lowercase()) {
+                                "success" -> addedColor
+                                "failure", "error" -> removedColor
+                                else -> MaterialTheme.colorScheme.primary
+                            },
+                        )
+                        status.statuses.take(6).forEach { item ->
+                            Text(
+                                text = "· ${item.context}: ${item.state}" + if (item.description.isNotBlank()) " — ${item.description}" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         }

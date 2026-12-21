@@ -19,6 +19,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.RepoCandidate
+import org.pianojockl.giteahub.data.model.UserSummary
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.URLEncoder

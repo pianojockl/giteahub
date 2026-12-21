@@ -1,0 +1,352 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package org.pianojockl.giteahub.ui.pulls
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.pianojockl.giteahub.data.RepositoryStore
+import org.pianojockl.giteahub.data.friendlyMessage
+import org.pianojockl.giteahub.data.model.CommitFile
+import org.pianojockl.giteahub.data.model.CommitInfo
+import org.pianojockl.giteahub.data.model.PullRequestDetail
+import org.pianojockl.giteahub.data.model.PullRequestSummary
+import org.pianojockl.giteahub.ui.components.EmptyState
+import org.pianojockl.giteahub.ui.components.ErrorBanner
+import org.pianojockl.giteahub.ui.components.LinkMenuButton
+import org.pianojockl.giteahub.ui.components.LinkMenuCopyItem
+import org.pianojockl.giteahub.ui.components.LoadingBox
+import org.pianojockl.giteahub.ui.relativeTime
+
+data class PullRequestListState(val loading: Boolean = true, val pulls: List<PullRequestSummary> = emptyList(), val error: String? = null)
+data class PullRequestDetailState(
+    val loading: Boolean = true,
+    val detail: PullRequestDetail? = null,
+    val commits: List<CommitInfo> = emptyList(),
+    val files: List<CommitFile> = emptyList(),
+    val error: String? = null,
+)
+
+class PullRequestsViewModel(private val repositories: RepositoryStore, private val favoriteId: Long) : ViewModel() {
+    private val _state = MutableStateFlow(PullRequestListState())
+    val state: StateFlow<PullRequestListState> = _state.asStateFlow()
+    private var current = "open"
+    init { load("open") }
+    fun setFilter(filter: String) {
+        if (filter == current) return
+        current = filter
+        load(filter)
+    }
+    fun retry() = load(current)
+    private fun load(filter: String) {
+        _state.value = PullRequestListState(loading = true)
+        viewModelScope.launch {
+            runCatching { repositories.listPullRequests(favoriteId, filter) }
+                .onSuccess { _state.value = PullRequestListState(loading = false, pulls = it) }
+                .onFailure { _state.value = PullRequestListState(loading = false, error = friendlyMessage(it)) }
+        }
+    }
+}
+
+class PullRequestDetailViewModel(
+    private val repositories: RepositoryStore, private val favoriteId: Long, private val number: Long,
+) : ViewModel() {
+    private val _state = MutableStateFlow(PullRequestDetailState())
+    val state: StateFlow<PullRequestDetailState> = _state.asStateFlow()
+    init { load() }
+    fun load() {
+        _state.value = PullRequestDetailState(loading = true)
+        viewModelScope.launch {
+            runCatching {
+                val detail = repositories.getPullRequest(favoriteId, number)
+                val commits = runCatching { repositories.listPullRequestCommits(favoriteId, number) }.getOrDefault(emptyList())
+                val files = runCatching { repositories.getPullRequestDiff(favoriteId, number) }.getOrDefault(emptyList())
+                Triple(detail, commits, files)
+            }.onSuccess { (detail, commits, files) ->
+                _state.value = PullRequestDetailState(loading = false, detail = detail, commits = commits, files = files)
+            }.onFailure { _state.value = PullRequestDetailState(loading = false, error = friendlyMessage(it)) }
+        }
+    }
+}
+
+@Composable
+fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var filter by remember { mutableStateOf("open") }
+    Scaffold(
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("Pull requests", fontWeight = FontWeight.SemiBold) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("open", "closed", "all").forEach { option ->
+                    FilterChip(
+                        selected = filter == option,
+                        onClick = { filter = option; viewModel.setFilter(option) },
+                        label = { Text(option.replaceFirstChar { it.uppercase() }) },
+                    )
+                }
+            }
+            when {
+                state.loading -> LoadingBox(label = "Loading pull requests…")
+                state.error != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ErrorBanner(state.error)
+                    TextButton(onClick = viewModel::retry) { Text("Try again") }
+                }
+                state.pulls.isEmpty() -> EmptyState(title = "No ${filter} pull requests", body = "No pull requests were returned for this repository.")
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.pulls, key = { it.number }) { pull ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            modifier = Modifier.fillMaxWidth().clickable { onOpenPull(pull.number) },
+                        ) {
+                            Column(Modifier.padding(13.dp)) {
+                                Text(
+                                    "#${pull.number} ${pull.title}" + if (pull.isDraft) " (draft)" else "",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    buildString {
+                                        append(pull.state)
+                                        if (pull.headRef.isNotBlank() && pull.baseRef.isNotBlank()) append(" · ${pull.headRef} → ${pull.baseRef}")
+                                        append(" · ${pull.author}")
+                                        append(" · ${relativeTime(pull.updatedAt)}")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PullRequestDetailScreen(
+    viewModel: PullRequestDetailViewModel,
+    onOpenCommit: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val detail = state.detail
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val added = if (dark) Color(0xFFA6E3A1) else Color(0xFF40A02B)
+    val removed = if (dark) Color(0xFFF38BA8) else Color(0xFFD20F39)
+    val hunk = if (dark) Color(0xFF89B4FA) else Color(0xFF1E66F5)
+    val context = MaterialTheme.colorScheme.onSurface
+    Scaffold(
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text(detail?.let { "PR #${it.summary.number}" } ?: "Pull request", fontWeight = FontWeight.SemiBold) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                actions = {
+                    detail?.let {
+                        LinkMenuButton(
+                            url = it.summary.htmlUrl.takeIf { u -> u.isNotBlank() },
+                            copyItems = if (it.summary.htmlUrl.isNotBlank()) listOf(LinkMenuCopyItem("Copy PR URL", it.summary.htmlUrl)) else emptyList(),
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        when {
+            state.loading -> LoadingBox(Modifier.padding(padding), "Loading pull request…")
+            state.error != null -> Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ErrorBanner(state.error)
+                TextButton(onClick = viewModel::load) { Text("Try again") }
+            }
+            detail == null -> EmptyState(title = "Pull request unavailable", body = "No pull request details were returned.")
+            else -> LazyColumn(
+                modifier = Modifier.padding(padding).fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "summary") {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(15.dp)) {
+                            Text(detail.summary.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                buildString {
+                                    append(if (detail.merged) "merged" else detail.summary.state)
+                                    if (detail.summary.isDraft) append(" · draft")
+                                    detail.mergeable?.let { append(if (it) " · mergeable" else " · not mergeable") }
+                                    append(" · ${detail.summary.author}")
+                                    append(" · ${detail.summary.headRef} → ${detail.summary.baseRef}")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Commits ${detail.commitsCount} · Files ${detail.changedFiles} · +${detail.additions} −${detail.deletions}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            if (detail.body.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                SelectionContainer { Text(detail.body, style = MaterialTheme.typography.bodyMedium) }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Read-only view: review, comments and merge actions are not implemented.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                item(key = "commits-header") {
+                    Text("Commits (${state.commits.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
+                items(state.commits, key = { "pc-${it.sha}" }) { commit ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        modifier = Modifier.fillMaxWidth().clickable { onOpenCommit(commit.sha) },
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(commit.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${commit.authorName} · ${relativeTime(commit.date)} · ${commit.sha.take(8)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                item(key = "files-header") {
+                    Text("Files changed (${state.files.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
+                if (state.files.isEmpty()) {
+                    item(key = "no-diff") { Text("No diff was returned for this pull request.", style = MaterialTheme.typography.bodySmall) }
+                }
+                items(state.files, key = { "pf-${it.filename}" }) { file ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(file.filename, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                file.previousFilename?.let { Text("renamed from $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                Text("${file.status} · +${file.additions} −${file.deletions}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            val patch = file.patch
+                            if (patch != null) {
+                                val annotated: AnnotatedString = remember(patch, added, removed, hunk, context) {
+                                    buildAnnotatedString {
+                                        patch.split('\n').forEachIndexed { index, line ->
+                                            val start = length
+                                            append(line)
+                                            val style = when {
+                                                line.startsWith("@@") -> SpanStyle(color = hunk, fontWeight = FontWeight.Medium)
+                                                line.startsWith("+") -> SpanStyle(color = added, background = added.copy(alpha = 0.10f))
+                                                line.startsWith("-") -> SpanStyle(color = removed, background = removed.copy(alpha = 0.10f))
+                                                else -> SpanStyle(color = context)
+                                            }
+                                            addStyle(style, start, length)
+                                            if (index != patch.split('\n').lastIndex) append('\n')
+                                        }
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).horizontalScroll(rememberScrollState())) {
+                                    SelectionContainer {
+                                        Text(
+                                            annotated,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            lineHeight = 19.sp,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    if (file.binary) "Binary file — no textual diff." else "No textual diff available (rename/mode-only or oversized patch).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(12.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -9,12 +9,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.pianojockl.giteahub.data.RepositoryStore
+import org.pianojockl.giteahub.data.VisitStore
 import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.FileSort
 import org.pianojockl.giteahub.data.model.FileSortField
 import org.pianojockl.giteahub.data.model.RefSet
+import org.pianojockl.giteahub.data.model.RepositoryDetails
 import org.pianojockl.giteahub.data.model.RepoEntry
 import org.pianojockl.giteahub.data.model.SortDirection
 import org.pianojockl.giteahub.data.model.sortRepoEntries
@@ -30,6 +32,7 @@ class RepoViewModel(
     private val repositories: RepositoryStore,
     private val settings: SettingsRepository,
     private val favoriteId: Long,
+    private val visits: VisitStore,
 ) : ViewModel() {
 
     val favorite: StateFlow<Favorite?> = repositories.observeFavorite(favoriteId)
@@ -104,6 +107,12 @@ class RepoViewModel(
     private val _canWrite = MutableStateFlow(false)
     val canWrite: StateFlow<Boolean> = _canWrite.asStateFlow()
 
+    private val _repositoryDetails = MutableStateFlow<RepositoryDetails?>(null)
+    val repositoryDetails: StateFlow<RepositoryDetails?> = _repositoryDetails.asStateFlow()
+
+    private val _languages = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val languages: StateFlow<Map<String, Long>> = _languages.asStateFlow()
+
     private val _branchBusy = MutableStateFlow(false)
     val branchBusy: StateFlow<Boolean> = _branchBusy.asStateFlow()
 
@@ -129,7 +138,12 @@ class RepoViewModel(
     private var commitsPage = 0
 
     init {
+        visits.record(favoriteId)
         viewModelScope.launch { _canWrite.value = repositories.canEdit(favoriteId) }
+        viewModelScope.launch {
+            runCatching { repositories.getRepositoryDetails(favoriteId) }.onSuccess { _repositoryDetails.value = it }
+            runCatching { repositories.getLanguages(favoriteId) }.onSuccess { _languages.value = it }
+        }
         viewModelScope.launch {
             val favorite = repositories.favorite(favoriteId)
             if (favorite == null) {
@@ -256,6 +270,7 @@ class RepoViewModel(
         // Keep the current list, order and dates visible until replacements arrive.
         loadDirectory(_path.value, force = true, keepCurrent = true)
         loadReadme(force = true)
+        loadInfo()
         if (_tab.value == 2) loadCommits(reset = true)
     }
 
@@ -266,7 +281,17 @@ class RepoViewModel(
         // Keep the current list, order and dates visible until replacements arrive.
         loadDirectory(_path.value, force = true, keepCurrent = true)
         loadReadme(force = true)
+        loadInfo()
         if (_tab.value == 2) loadCommits(reset = true)
+    }
+
+    private fun loadInfo() {
+        viewModelScope.launch {
+            runCatching { repositories.getRepositoryDetails(favoriteId) }.onSuccess { _repositoryDetails.value = it }
+        }
+        viewModelScope.launch {
+            runCatching { repositories.getLanguages(favoriteId) }.onSuccess { _languages.value = it }
+        }
     }
 
     fun loadReadme(force: Boolean = false) {

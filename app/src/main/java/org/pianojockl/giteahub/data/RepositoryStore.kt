@@ -1532,6 +1532,32 @@ class RepositoryStore(
         }
 
     // ---------------------------------------------------------------------
+    // Notifications, profiles and release asset streaming
+    // ---------------------------------------------------------------------
+
+    suspend fun listNotifications(accountId: Long): Result<List<NotificationItem>> =
+        withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).listNotifications() } }
+
+    suspend fun markNotificationRead(accountId: Long, threadId: String): Result<Unit> =
+        withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).markNotificationRead(threadId) } }
+
+    suspend fun markAllNotificationsRead(accountId: Long): Result<Unit> =
+        withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).markAllNotificationsRead() } }
+
+    suspend fun getUserProfile(accountId: Long, login: String): Result<UserProfile> =
+        withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).getUserProfile(login) } }
+
+    suspend fun getUserRepositories(accountId: Long, login: String, page: Int = 1): Result<List<RepoCandidate>> =
+        withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).getUserRepositories(login, page) } }
+
+    suspend fun streamReleaseAsset(favoriteId: Long, asset: ReleaseAsset, sink: (InputStream) -> Unit) =
+        withContext(Dispatchers.IO) {
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            apiForFavorite(favorite).streamReleaseAsset(favorite.toRef(), asset, sink)
+        }
+
+    // ---------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------
 

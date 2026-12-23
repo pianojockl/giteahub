@@ -2,6 +2,8 @@
 
 package org.pianojockl.giteahub.ui.releases
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,12 +32,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +62,7 @@ import kotlinx.coroutines.launch
 import org.pianojockl.giteahub.data.FileTypes
 import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.friendlyMessage
+import org.pianojockl.giteahub.data.model.ReleaseAsset
 import org.pianojockl.giteahub.data.model.ReleaseInfo
 import org.pianojockl.giteahub.ui.components.Avatar
 import org.pianojockl.giteahub.ui.components.EmptyState
@@ -62,7 +70,11 @@ import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.LoadingBox
 import org.pianojockl.giteahub.ui.markdown.MarkdownBody
 import org.pianojockl.giteahub.ui.components.openInBrowser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.pianojockl.giteahub.ui.relativeTime
+import java.io.OutputStream
 
 data class ReleasesUiState(
     val loading: Boolean = true,
@@ -130,9 +142,38 @@ class ReleasesViewModel(private val repositories: RepositoryStore, private val f
 }
 
 @Composable
-fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun ReleasesScreen(
+    viewModel: ReleasesViewModel,
+    saveAsset: suspend (ReleaseAsset, OutputStream) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var pendingAsset by remember { mutableStateOf<ReleaseAsset?>(null) }
+    val saveAssetLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val asset = pendingAsset
+        pendingAsset = null
+        if (uri != null && asset != null) {
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val out = context.contentResolver.openOutputStream(uri)
+                            ?: error("Could not open the chosen file.")
+                        out.use { saveAsset(asset, it) }
+                    }
+                }
+                snackbarHostState.showSnackbar(
+                    result.fold(
+                        { "Saved ${asset.name}." },
+                        { "Could not save ${asset.name}: ${it.message ?: "unknown error"}" },
+                    ),
+                )
+            }
+        }
+    }
     val listState = rememberLazyListState()
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -147,6 +188,7 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Releases", fontWeight = FontWeight.SemiBold) },
@@ -232,8 +274,11 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(asset.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                                     Text(FileTypes.formatSize(asset.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    asset.downloadUrl?.let { url ->
-                                        TextButton(onClick = { openInBrowser(context, url) }) { Text("Download") }
+                                    if (asset.apiUrl != null || asset.downloadUrl != null) {
+                                        TextButton(onClick = {
+                                            pendingAsset = asset
+                                            saveAssetLauncher.launch(asset.name.ifBlank { "asset-${asset.id}" })
+                                        }) { Text("Save") }
                                     }
                                 }
                             }

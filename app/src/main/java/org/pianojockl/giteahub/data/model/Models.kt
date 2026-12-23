@@ -186,6 +186,34 @@ data class ReleaseAsset(
     val name: String,
     val size: Long,
     val downloadUrl: String?,
+    val id: Long = 0,
+    val apiUrl: String? = null,
+)
+
+data class NotificationItem(
+    val id: String,
+    val title: String,
+    val type: String,
+    val repository: String?,
+    val htmlUrl: String,
+    val unread: Boolean,
+    val updatedAt: Long?,
+    val reason: String? = null,
+)
+
+data class UserProfile(
+    val login: String,
+    val displayName: String? = null,
+    val avatarUrl: String? = null,
+    val htmlUrl: String,
+    val bio: String? = null,
+    val location: String? = null,
+    val company: String? = null,
+    val blog: String? = null,
+    val followers: Long = 0,
+    val following: Long = 0,
+    val publicRepos: Long = 0,
+    val isOrganization: Boolean = false,
 )
 
 data class ReleaseInfo(

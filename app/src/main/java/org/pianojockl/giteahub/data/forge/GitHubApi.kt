@@ -589,6 +589,8 @@ internal class GitHubApi(
                         name = asset.str("name") ?: return@mapNotNull null,
                         size = asset.long("size") ?: 0L,
                         downloadUrl = asset.str("browser_download_url"),
+                        id = asset.long("id") ?: 0L,
+                        apiUrl = asset.str("url"),
                     )
                 }.orEmpty(),
             )
@@ -635,6 +637,44 @@ internal class GitHubApi(
             if (!message.isNullOrBlank()) put("commit_message", message)
         }.toString()
         http.putJson("${repoUrl(ref)}/pulls/$number/merge", payload)
+    }
+
+
+    override suspend fun listNotifications(): List<NotificationItem> =
+        (http.getJson("$api/notifications?all=false&per_page=30") as? JsonArray).orEmpty()
+            .mapNotNull { parseGitHubNotification(it) }
+
+    override suspend fun markNotificationRead(threadId: String) {
+        http.putEmpty("$api/notifications/threads/${enc(threadId)}")
+    }
+
+    override suspend fun markAllNotificationsRead() {
+        http.putJsonNoContent("$api/notifications", buildJsonObject { put("read", true) }.toString())
+    }
+
+    override suspend fun getUserProfile(login: String): UserProfile {
+        val obj = http.getJson("$api/users/${enc(login)}").asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected profile response from GitHub.")
+        return parseGitHubUserProfile(obj)
+    }
+
+    override suspend fun getUserRepositories(login: String, page: Int): List<RepoCandidate> {
+        val element = runCatching {
+            http.getJson("$api/users/${enc(login)}/repos?per_page=30&page=$page&sort=updated")
+        }.getOrElse { error ->
+            if (error is ForgeException && error.statusCode == 404) {
+                http.getJson("$api/orgs/${enc(login)}/repos?per_page=30&page=$page&sort=updated")
+            } else {
+                throw error
+            }
+        }
+        return (element as? JsonArray).orEmpty().mapNotNull { parseRepoSummary(it) }
+    }
+
+    override suspend fun streamReleaseAsset(ref: RepoRef, asset: ReleaseAsset, sink: (InputStream) -> Unit) {
+        val url = asset.apiUrl?.takeIf { it.isNotBlank() } ?: asset.downloadUrl
+            ?: throw ForgeException(null, "This release asset has no download URL.")
+        http.stream(url, "application/octet-stream", sink)
     }
 
 }

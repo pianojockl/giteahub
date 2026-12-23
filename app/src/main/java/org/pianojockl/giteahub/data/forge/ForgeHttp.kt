@@ -89,6 +89,19 @@ internal class ForgeHttp(
         executeJsonRequest(request)
     }
 
+    /** PUT with a JSON body where the server responds with 204/205 and no JSON body. */
+    suspend fun putJsonNoContent(url: String, jsonBody: String) = withContext(Dispatchers.IO) {
+        val request = newRequestBuilder(url, "application/json")
+            .put(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        executeRequest(request).use { response ->
+            val bytes = response.body?.let { readLimited(it.byteStream()) } ?: ByteArray(0)
+            checkResponse(response, bytes)
+        }
+    }
+
+    suspend fun patchEmpty(url: String) = sendEmpty("PATCH", url)
+
     suspend fun putJson(url: String, jsonBody: String): JsonElement = withContext(Dispatchers.IO) {
         val request = newRequestBuilder(url, "application/json")
             .put(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
@@ -122,6 +135,7 @@ internal class ForgeHttp(
         when (method) {
             "PUT" -> builder.put(empty)
             "POST" -> builder.post(empty)
+            "PATCH" -> builder.patch(empty)
             else -> builder.delete()
         }
         executeRequest(builder.build()).use { response ->

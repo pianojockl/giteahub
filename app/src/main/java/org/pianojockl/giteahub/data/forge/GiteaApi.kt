@@ -552,7 +552,14 @@ internal class GiteaApi(
                     (http.getJson("${repoUrl(ref)}/releases/$id/assets") as? JsonArray).orEmpty().mapNotNull { a ->
                         val asset = a as? JsonObject ?: return@mapNotNull null
                         val name = asset.str("name") ?: return@mapNotNull null
-                        ReleaseAsset(name = name, size = asset.long("size") ?: 0L, downloadUrl = "$base/releases/download/${encPath(tag)}/${encPath(name)}")
+                        val assetId = asset.long("id") ?: 0L
+                        ReleaseAsset(
+                            name = name,
+                            size = asset.long("size") ?: 0L,
+                            downloadUrl = "$base/releases/download/${encPath(tag)}/${encPath(name)}",
+                            id = assetId,
+                            apiUrl = assetId.takeIf { it > 0L }?.let { "${repoUrl(ref)}/releases/$id/assets/$it" },
+                        )
                     }
                 }.getOrDefault(emptyList())
             } else emptyList()
@@ -614,6 +621,50 @@ internal class GiteaApi(
             if (!message.isNullOrBlank()) put("merge_message_field", message)
         }.toString()
         http.postJson("${repoUrl(ref)}/pulls/$number/merge", payload)
+    }
+
+
+    override suspend fun listNotifications(): List<NotificationItem> =
+        (http.getJson("$api/notifications?all=false&limit=30") as? JsonArray).orEmpty()
+            .mapNotNull { parseGiteaNotification(it) }
+
+    override suspend fun markNotificationRead(threadId: String) {
+        http.patchEmpty("$api/notifications/threads/${enc(threadId)}?to-status=read")
+    }
+
+    override suspend fun markAllNotificationsRead() {
+        http.putEmpty("$api/notifications?to-status=read")
+    }
+
+    override suspend fun getUserProfile(login: String): UserProfile {
+        var organization = false
+        val element = runCatching { http.getJson("$api/users/${enc(login)}") }.getOrElse { error ->
+            if (error is ForgeException && error.statusCode == 404) {
+                organization = true
+                http.getJson("$api/orgs/${enc(login)}")
+            } else {
+                throw error
+            }
+        }
+        val obj = element.asObjectOrNull() ?: throw ForgeException(null, "Unexpected profile response from the Gitea server.")
+        return parseGiteaUserProfile(obj, organization)
+    }
+
+    override suspend fun getUserRepositories(login: String, page: Int): List<RepoCandidate> {
+        val element = runCatching { http.getJson("$api/users/${enc(login)}/repos?limit=30&page=$page") }.getOrElse { error ->
+            if (error is ForgeException && error.statusCode == 404) {
+                http.getJson("$api/orgs/${enc(login)}/repos?limit=30&page=$page")
+            } else {
+                throw error
+            }
+        }
+        return (element as? JsonArray).orEmpty().mapNotNull { parseRepoSummary(it) }
+    }
+
+    override suspend fun streamReleaseAsset(ref: RepoRef, asset: ReleaseAsset, sink: (InputStream) -> Unit) {
+        val url = asset.apiUrl?.takeIf { it.isNotBlank() } ?: asset.downloadUrl
+            ?: throw ForgeException(null, "This release asset has no download URL.")
+        http.stream(url, "application/octet-stream", sink)
     }
 
 }

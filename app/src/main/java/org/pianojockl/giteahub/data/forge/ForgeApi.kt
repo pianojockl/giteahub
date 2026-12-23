@@ -172,6 +172,14 @@ interface ForgeApi {
     suspend fun listReleases(ref: RepoRef, page: Int = 1): List<ReleaseInfo>
     suspend fun getCommitStatus(ref: RepoRef, sha: String): CommitStatus?
 
+    // Notifications, profiles and release assets
+    suspend fun listNotifications(): List<NotificationItem>
+    suspend fun markNotificationRead(threadId: String)
+    suspend fun markAllNotificationsRead()
+    suspend fun getUserProfile(login: String): UserProfile
+    suspend fun getUserRepositories(login: String, page: Int = 1): List<RepoCandidate>
+    suspend fun streamReleaseAsset(ref: RepoRef, asset: ReleaseAsset, sink: (InputStream) -> Unit)
+
     // Issue and pull request writes (require the opt-in write token)
     suspend fun addIssueComment(ref: RepoRef, number: Long, body: String): IssueComment
     suspend fun createIssue(ref: RepoRef, title: String, body: String): IssueSummary

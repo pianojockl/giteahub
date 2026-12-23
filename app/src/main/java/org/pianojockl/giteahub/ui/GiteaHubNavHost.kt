@@ -70,9 +70,13 @@ import org.pianojockl.giteahub.ui.file.FileScreen
 import org.pianojockl.giteahub.ui.file.FileViewModel
 import org.pianojockl.giteahub.ui.history.FileHistoryScreen
 import org.pianojockl.giteahub.ui.history.FileHistoryViewModel
+import org.pianojockl.giteahub.ui.notifications.NotificationsScreen
+import org.pianojockl.giteahub.ui.notifications.NotificationsViewModel
 import org.pianojockl.giteahub.ui.offline.OfflineScreen
 import org.pianojockl.giteahub.ui.offline.OfflineViewModel
 import org.pianojockl.giteahub.ui.pdf.rememberPdfOpener
+import org.pianojockl.giteahub.ui.profile.UserProfileScreen
+import org.pianojockl.giteahub.ui.profile.UserProfileViewModel
 import org.pianojockl.giteahub.ui.repo.RepoScreen
 import org.pianojockl.giteahub.ui.repo.RepoViewModel
 import org.pianojockl.giteahub.ui.settings.SettingsScreen
@@ -89,6 +93,8 @@ private const val ROUTE_ISSUE = "issue/{favoriteId}/{number}"
 private const val ROUTE_PULLS = "pulls/{favoriteId}"
 private const val ROUTE_PULL = "pull/{favoriteId}/{number}"
 private const val ROUTE_REPO_SETTINGS = "reposettings/{favoriteId}"
+private const val ROUTE_NOTIFICATIONS = "notifications"
+private const val ROUTE_PROFILE = "profile/{accountId}/{loginToken}"
 private const val ROUTE_ADD = "add?url={urlToken}"
 private const val ROUTE_ACCOUNTS = "accounts"
 private const val ROUTE_SETTINGS = "settings"
@@ -108,6 +114,7 @@ private const val ARG_NUMBER = "number"
 private const val ARG_ACCOUNT_ID = "accountId"
 private const val ARG_ACCOUNT_MODE = "accountMode"
 private const val ARG_URL_TOKEN = "urlToken"
+private const val ARG_LOGIN_TOKEN = "loginToken"
 private const val FILE_EDITED_SIGNAL = "file_edited"
 private const val REPO_CHANGED_SIGNAL = "repo_changed"
 
@@ -125,6 +132,9 @@ private fun issueRoute(favoriteId: Long, number: Long): String = "issue/$favorit
 private fun pullsRoute(favoriteId: Long): String = "pulls/$favoriteId"
 private fun pullRoute(favoriteId: Long, number: Long): String = "pull/$favoriteId/$number"
 private fun repoSettingsRoute(favoriteId: Long): String = "reposettings/$favoriteId"
+private fun notificationsRoute(): String = ROUTE_NOTIFICATIONS
+private fun profileRoute(accountId: Long, login: String): String =
+    "profile/$accountId/${encodeToken(login)}"
 
 private fun fileRoute(favoriteId: Long, ref: String, path: String): String =
     "file/$favoriteId/${encodeToken(ref)}/${encodeToken(path)}"
@@ -254,6 +264,7 @@ private fun AppNavGraph(
                 onOpenExplore = { navController.navigate(browseRoute()) },
                 onOpenOffline = { navController.navigate(ROUTE_OFFLINE) },
                 onOpenAccounts = { navController.navigate(ROUTE_ACCOUNTS) },
+                onOpenNotifications = { navController.navigate(notificationsRoute()) },
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
             )
         }
@@ -280,6 +291,7 @@ private fun AppNavGraph(
                 initialAccountId = initialAccountId,
                 initialAccountMode = initialAccountMode,
                 onOpenFavorite = { navController.navigate(repoRoute(it)) },
+                onOpenProfile = { accountId, login -> navController.navigate(profileRoute(accountId, login)) },
                 onBack = { navController.popBackStack() },
             )
         }
@@ -754,7 +766,15 @@ private fun AppNavGraph(
                 viewModelFactory { initializer { ReleasesViewModel(container.repositories, favoriteId) } }
             }
             val viewModel: ReleasesViewModel = viewModel(factory = factory)
-            ReleasesScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+            ReleasesScreen(
+                viewModel = viewModel,
+                saveAsset = { asset, out ->
+                    container.repositories.streamReleaseAsset(favoriteId, asset) { input ->
+                        input.copyTo(out, 64 * 1024)
+                    }
+                },
+                onBack = { navController.popBackStack() },
+            )
         }
 
         composable(
@@ -848,6 +868,41 @@ private fun AppNavGraph(
                         popUpTo(ROUTE_DASHBOARD) { inclusive = false }
                     }
                 },
+            )
+        }
+
+        composable(ROUTE_NOTIFICATIONS) {
+            val factory = remember(container) {
+                viewModelFactory {
+                    initializer { NotificationsViewModel(container.repositories, container.accounts) }
+                }
+            }
+            val viewModel: NotificationsViewModel = viewModel(factory = factory)
+            NotificationsScreen(
+                viewModel = viewModel,
+                onOpenFavorite = { navController.navigate(repoRoute(it)) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = ROUTE_PROFILE,
+            arguments = listOf(
+                navArgument(ARG_ACCOUNT_ID) { type = NavType.LongType },
+                navArgument(ARG_LOGIN_TOKEN) { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val accountId = entry.arguments?.getLong(ARG_ACCOUNT_ID) ?: 0L
+            val login = decodeToken(entry.arguments?.getString(ARG_LOGIN_TOKEN).orEmpty())
+            val factory = remember(container, accountId, login) {
+                viewModelFactory {
+                    initializer { UserProfileViewModel(container.repositories, accountId, login) }
+                }
+            }
+            val viewModel: UserProfileViewModel = viewModel(factory = factory)
+            UserProfileScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
             )
         }
 

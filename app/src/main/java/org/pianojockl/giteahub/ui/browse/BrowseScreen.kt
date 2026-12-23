@@ -78,6 +78,7 @@ fun BrowseScreen(
     initialAccountId: Long?,
     initialAccountMode: Boolean,
     onOpenFavorite: (Long) -> Unit,
+    onOpenProfile: (Long, String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -342,6 +343,10 @@ fun BrowseScreen(
                                     Text(user.login, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                     Text(user.type, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                TextButton(onClick = {
+                                    selectedAccountId?.let { onOpenProfile(it, user.login) }
+                                        ?: openInBrowser(context, user.htmlUrl)
+                                }) { Text("Profile") }
                                 TextButton(onClick = { openInBrowser(context, user.htmlUrl) }) { Text("Open") }
                             }
                         }

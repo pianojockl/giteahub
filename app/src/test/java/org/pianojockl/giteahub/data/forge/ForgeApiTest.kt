@@ -619,4 +619,126 @@ class ForgeApiTest {
         }
     }
 
+
+    @Test
+    fun githubStarWatchProbesNotificationsProfileAndAsset() {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"subscribed":true}"""))
+            server.enqueue(
+                MockResponse().setBody(
+                    """[{"id":"5","unread":true,"updated_at":"2026-12-18T12:00:00Z","subject":{"title":"Hi","type":"Issue","url":"https://api.github.com/repos/owner/repo/issues/1"},"repository":{"full_name":"owner/repo","html_url":"https://github.com/owner/repo"}}]""",
+                ),
+            )
+            server.enqueue(MockResponse().setResponseCode(205))
+            server.enqueue(MockResponse().setResponseCode(205))
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"login":"alice","name":"Alice","html_url":"https://github.com/alice","followers":3,"public_repos":2,"type":"User"}""",
+                ),
+            )
+            server.enqueue(
+                MockResponse().setBody("""[{"owner":{"login":"alice"},"name":"one","html_url":"https://github.com/alice/one","stargazers_count":4}]"""),
+            )
+            server.enqueue(MockResponse().setBody("ASSETBYTES"))
+
+            val api = GitHubApi(client, "tok", apiBase())
+            assertEquals(true, api.isStarred(ref))
+            assertEquals(false, api.isStarred(ref))
+            assertEquals(true, api.isWatching(ref))
+            val notifications = api.listNotifications()
+            assertEquals("Hi", notifications.single().title)
+            assertEquals("https://github.com/owner/repo/issues/1", notifications.single().htmlUrl)
+            api.markNotificationRead("5")
+            api.markAllNotificationsRead()
+            val profile = api.getUserProfile("alice")
+            assertEquals("Alice", profile.displayName)
+            assertEquals(3L, profile.followers)
+            val repos = api.getUserRepositories("alice")
+            assertEquals("one", repos.single().repo)
+            assertEquals(4L, repos.single().stars)
+            val asset = org.pianojockl.giteahub.data.model.ReleaseAsset(
+                name = "app.apk",
+                size = 10,
+                downloadUrl = "https://example.invalid/app.apk",
+                id = 9,
+                apiUrl = server.url("/repos/owner/repo/releases/assets/9").toString(),
+            )
+            val bytes = java.io.ByteArrayOutputStream()
+            api.streamReleaseAsset(ref, asset) { input -> input.copyTo(bytes) }
+            assertEquals("ASSETBYTES", bytes.toString(Charsets.UTF_8.name()))
+
+            assertEquals("/user/starred/owner/repo", server.takeRequest().path)
+            assertEquals("/user/starred/owner/repo", server.takeRequest().path)
+            assertEquals("/repos/owner/repo/subscription", server.takeRequest().path)
+            assertEquals("/notifications?all=false&per_page=30", server.takeRequest().path)
+            val readThread = server.takeRequest()
+            assertEquals("PUT", readThread.method)
+            assertEquals("/notifications/threads/5", readThread.path)
+            val markAll = server.takeRequest()
+            assertEquals("PUT", markAll.method)
+            assertEquals("/notifications", markAll.path)
+            assertTrue(markAll.body.readUtf8().contains("true"))
+            assertEquals("/users/alice", server.takeRequest().path)
+            assertEquals("/users/alice/repos?per_page=30&page=1&sort=updated", server.takeRequest().path)
+            val assetReq = server.takeRequest()
+            assertEquals("/repos/owner/repo/releases/assets/9", assetReq.path)
+            assertEquals("application/octet-stream", assetReq.getHeader("Accept"))
+        }
+    }
+
+    @Test
+    fun giteaNotificationsProfileAndAssetPaths() {
+        runBlocking {
+            server.enqueue(
+                MockResponse().setBody(
+                    """[{"id":7,"unread":true,"updated_at":"2026-12-18T12:00:00Z","subject":{"title":"PR","type":"Pull","html_url":"https://gitea/owner/repo/pulls/2","state":"open"},"repository":{"full_name":"owner/repo","html_url":"https://gitea/owner/repo"}}]""",
+                ),
+            )
+            server.enqueue(MockResponse().setResponseCode(205))
+            server.enqueue(MockResponse().setResponseCode(205))
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"login":"alice","full_name":"Alice","html_url":"https://gitea/alice","followers_count":2}""",
+                ),
+            )
+            server.enqueue(
+                MockResponse().setBody("""[{"owner":{"username":"alice"},"name":"one","html_url":"https://gitea/alice/one"}]"""),
+            )
+            server.enqueue(MockResponse().setBody("GITEAASSET"))
+
+            val api = GiteaApi(client, server.url("/").toString().trimEnd('/'), "gtok")
+            val giteaRef = ref.copy(kind = ForgeKind.GITEA, serverUrl = server.url("/").toString().trimEnd('/'))
+            val notifications = api.listNotifications()
+            assertEquals("PR", notifications.single().type)
+            assertEquals("https://gitea/owner/repo/pulls/2", notifications.single().htmlUrl)
+            api.markNotificationRead("7")
+            api.markAllNotificationsRead()
+            assertEquals("Alice", api.getUserProfile("alice").displayName)
+            assertEquals("one", api.getUserRepositories("alice").single().repo)
+            val asset = org.pianojockl.giteahub.data.model.ReleaseAsset(
+                name = "asset.zip",
+                size = 3,
+                downloadUrl = null,
+                id = 11,
+                apiUrl = server.url("/repos/owner/repo/releases/3/assets/11").toString(),
+            )
+            val bytes = java.io.ByteArrayOutputStream()
+            api.streamReleaseAsset(giteaRef, asset) { input -> input.copyTo(bytes) }
+            assertEquals("GITEAASSET", bytes.toString(Charsets.UTF_8.name()))
+
+            assertEquals("/api/v1/notifications?all=false&limit=30", server.takeRequest().path)
+            val thread = server.takeRequest()
+            assertEquals("PATCH", thread.method)
+            assertEquals("/api/v1/notifications/threads/7?to-status=read", thread.path)
+            val markAll = server.takeRequest()
+            assertEquals("PUT", markAll.method)
+            assertEquals("/api/v1/notifications?to-status=read", markAll.path)
+            assertEquals("/api/v1/users/alice", server.takeRequest().path)
+            assertEquals("/api/v1/users/alice/repos?limit=30&page=1", server.takeRequest().path)
+            assertEquals("/repos/owner/repo/releases/3/assets/11", server.takeRequest().path)
+        }
+    }
+
 }

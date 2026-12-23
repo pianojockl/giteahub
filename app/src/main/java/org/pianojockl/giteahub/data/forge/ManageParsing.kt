@@ -35,11 +35,17 @@ internal fun parseRepositoryDetails(obj: JsonObject): RepositoryDetails {
         updatedAt = parseDate(obj.str("pushed_at")) ?: parseDate(obj.str("updated_at")),
         parent = obj.obj("parent")?.str("full_name"),
         canAdmin = obj.obj("permissions")?.bool("admin") ?: false,
+        hasIssues = (obj["has_issues"] as? JsonPrimitive)?.booleanOrNull ?: true,
+        hasWiki = (obj["has_wiki"] as? JsonPrimitive)?.booleanOrNull ?: true,
+        hasPullRequests = (obj["has_pull_requests"] as? JsonPrimitive)?.booleanOrNull ?: true,
     )
 }
 
 private fun authorOf(obj: JsonObject): String =
     obj.obj("user")?.str("login") ?: obj.obj("user")?.str("username") ?: obj.str("author") ?: "unknown"
+
+private fun authorAvatarOf(obj: JsonObject): String? =
+    obj.obj("user")?.str("avatar_url")?.takeIf { it.isNotBlank() }
 
 internal fun parseIssueSummary(obj: JsonObject, repository: String? = null): IssueSummary =
     IssueSummary(
@@ -53,6 +59,7 @@ internal fun parseIssueSummary(obj: JsonObject, repository: String? = null): Iss
         repository = repository ?: obj.obj("repository")?.str("full_name")
             ?: obj.str("repository_url")?.substringAfter("/repos/", "")?.takeIf { it.isNotBlank() },
         commentCount = (obj.long("comments") ?: 0L).toInt(),
+        authorAvatarUrl = authorAvatarOf(obj),
     )
 
 private fun labelsOf(obj: JsonObject): List<String> =
@@ -75,6 +82,7 @@ internal fun parseIssueComment(obj: JsonObject): IssueComment =
         author = authorOf(obj),
         body = obj.str("body").orEmpty(),
         createdAt = parseDate(obj.str("created_at")),
+        authorAvatarUrl = authorAvatarOf(obj),
     )
 
 private fun prRef(obj: JsonObject, name: String): String =
@@ -92,6 +100,7 @@ internal fun parsePullRequestSummary(obj: JsonObject): PullRequestSummary =
         isDraft = obj.bool("draft"),
         headRef = prRef(obj, "head"),
         baseRef = prRef(obj, "base"),
+        authorAvatarUrl = authorAvatarOf(obj),
     )
 
 internal fun parsePullRequestDetail(obj: JsonObject): PullRequestDetail {

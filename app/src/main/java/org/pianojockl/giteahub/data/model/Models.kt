@@ -106,7 +106,18 @@ data class RepositoryDetails(
     val updatedAt: Long?,
     val parent: String? = null,
     val canAdmin: Boolean = false,
+    val hasIssues: Boolean = true,
+    val hasWiki: Boolean = true,
+    val hasPullRequests: Boolean = true,
 )
+
+/** Where a repository read was served from, for offline/stale indicators. */
+enum class DataOrigin {
+    NETWORK,
+    FRESH_CACHE,
+    STALE_CACHE,
+    SNAPSHOT,
+}
 
 enum class SocialKind(val label: String) { STARS("Stargazers"), WATCHERS("Watchers"), FORKS("Forks") }
 
@@ -114,6 +125,7 @@ data class SocialEntry(
     val title: String,
     val subtitle: String?,
     val htmlUrl: String,
+    val avatarUrl: String? = null,
 )
 
 data class IssueSummary(
@@ -126,6 +138,7 @@ data class IssueSummary(
     val isPullRequest: Boolean = false,
     val repository: String? = null,
     val commentCount: Int = 0,
+    val authorAvatarUrl: String? = null,
 )
 
 data class IssueDetail(
@@ -139,6 +152,7 @@ data class IssueComment(
     val author: String,
     val body: String,
     val createdAt: Long?,
+    val authorAvatarUrl: String? = null,
 )
 
 data class PullRequestSummary(
@@ -152,6 +166,7 @@ data class PullRequestSummary(
     val isDraft: Boolean = false,
     val headRef: String = "",
     val baseRef: String = "",
+    val authorAvatarUrl: String? = null,
 )
 
 data class PullRequestDetail(
@@ -183,6 +198,7 @@ data class ReleaseInfo(
     val htmlUrl: String,
     val publishedAt: Long?,
     val author: String,
+    val authorAvatarUrl: String? = null,
     val sourceZipUrl: String?,
     val sourceTarUrl: String?,
     val assets: List<ReleaseAsset> = emptyList(),

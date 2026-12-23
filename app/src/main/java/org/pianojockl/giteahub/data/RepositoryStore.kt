@@ -139,6 +139,38 @@ class RepositoryStore(
             }
         }
 
+    /** Re-inserts a just-removed favorite (used by the Undo snackbar). */
+    suspend fun restoreFavorite(favorite: Favorite): Result<Favorite> = withContext(Dispatchers.IO) {
+        runCatching {
+            val key = repoKey(favorite.kind, favorite.serverUrl, favorite.owner, favorite.repo)
+            favoriteDao.getByKey(key)?.let { return@runCatching it.toFavorite() }
+            val entity = FavoriteEntity(
+                kind = favorite.kind.name,
+                serverUrl = favorite.serverUrl,
+                owner = favorite.owner,
+                repo = favorite.repo,
+                repoKey = key,
+                accountId = favorite.accountId,
+                description = favorite.description,
+                defaultBranch = favorite.defaultBranch,
+                htmlUrl = favorite.htmlUrl,
+                updatedAt = favorite.updatedAt,
+                lastCommitAt = favorite.lastCommitAt,
+                lastCommitSha = favorite.lastCommitSha,
+                lastCommitTitle = favorite.lastCommitTitle,
+                lastCommitAuthor = favorite.lastCommitAuthor,
+                fetchedAt = favorite.fetchedAt,
+                lastError = favorite.lastError,
+                addedAt = favorite.addedAt,
+                sizeKb = favorite.sizeKb,
+                stars = favorite.stars,
+                forks = favorite.forks,
+            )
+            val id = favoriteDao.insert(entity)
+            favoriteDao.getById(id)?.toFavorite() ?: error("Could not restore the favorite.")
+        }
+    }
+
     suspend fun removeFavorite(id: Long) = withContext(Dispatchers.IO) {
         offline.removeSnapshot(id)
         cacheDao.deleteDirectoriesForFavorite(id)

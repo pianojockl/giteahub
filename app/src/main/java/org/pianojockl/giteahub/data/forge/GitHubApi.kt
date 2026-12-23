@@ -467,7 +467,7 @@ internal class GitHubApi(
                 SocialEntry("${repo.owner}/${repo.repo}", repo.description.takeIf { d -> d.isNotBlank() }, repo.htmlUrl)
             } else {
                 val user = parseUser(element) ?: return@mapNotNull null
-                SocialEntry(user.login, user.type, user.htmlUrl)
+                SocialEntry(user.login, user.type, user.htmlUrl, user.avatarUrl)
             }
         }
     }
@@ -566,6 +566,7 @@ internal class GitHubApi(
                 htmlUrl = obj.str("html_url").orEmpty(),
                 publishedAt = parseDate(obj.str("published_at")) ?: parseDate(obj.str("created_at")),
                 author = obj.obj("author")?.str("login").orEmpty(),
+                authorAvatarUrl = obj.obj("author")?.str("avatar_url")?.takeIf { it.isNotBlank() },
                 sourceZipUrl = "$base/archive/refs/tags/${encPath(tag)}.zip",
                 sourceTarUrl = "$base/archive/refs/tags/${encPath(tag)}.tar.gz",
                 assets = obj.arr("assets")?.mapNotNull { a ->

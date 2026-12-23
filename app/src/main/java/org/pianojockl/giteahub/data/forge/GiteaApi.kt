@@ -435,7 +435,7 @@ internal class GiteaApi(
                 SocialEntry("${repo.owner}/${repo.repo}", repo.description.takeIf { d -> d.isNotBlank() }, repo.htmlUrl)
             } else {
                 val user = parseUser(element) ?: return@mapNotNull null
-                SocialEntry(user.login, user.type, user.htmlUrl)
+                SocialEntry(user.login, user.type, user.htmlUrl, user.avatarUrl)
             }
         }
     }
@@ -552,6 +552,7 @@ internal class GiteaApi(
                 htmlUrl = obj.str("html_url").orEmpty(),
                 publishedAt = parseDate(obj.str("published_at")) ?: parseDate(obj.str("created_at")),
                 author = obj.obj("author")?.str("login") ?: obj.obj("author")?.str("username").orEmpty(),
+                authorAvatarUrl = obj.obj("author")?.str("avatar_url")?.takeIf { it.isNotBlank() },
                 sourceZipUrl = "$base/archive/${encPath(tag)}.zip",
                 sourceTarUrl = "$base/archive/${encPath(tag)}.tar.gz",
                 assets = assets,

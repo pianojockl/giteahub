@@ -214,6 +214,7 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onAdd = { navController.navigate(ROUTE_ADD) },
                 onOpen = { navController.navigate(repoRoute(it.id)) },
                 onRemove = viewModel::remove,
+                onUndoRemove = viewModel::undoRemove,
                 snapshots = snapshots,
                 onDownloadOffline = viewModel::downloadOffline,
                 onCancelOffline = viewModel::cancelOffline,

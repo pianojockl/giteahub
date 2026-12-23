@@ -14,6 +14,7 @@ serialization = "1.9.0"
 okhttp = "4.12.0"
 markwon = "4.6.2"
 highlights = "1.0.0"
+coil = "3.2.0"
 junit = "4.13.2"
 
 [libraries]
@@ -48,6 +49,8 @@ markwon-image = { module = "io.noties.markwon:image", version.ref = "markwon" }
 markwon-tables = { module = "io.noties.markwon:ext-tables", version.ref = "markwon" }
 markwon-tasklist = { module = "io.noties.markwon:ext-tasklist", version.ref = "markwon" }
 highlights = { module = "dev.snipme:highlights", version.ref = "highlights" }
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 
 junit = { module = "junit:junit", version.ref = "junit" }
 

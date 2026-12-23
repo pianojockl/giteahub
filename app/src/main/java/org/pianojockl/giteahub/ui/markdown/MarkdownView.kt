@@ -48,9 +48,9 @@ import java.io.ByteArrayInputStream
 fun MarkdownView(
     markdown: String,
     currentPath: String,
-    loadImage: suspend (String) -> FilePayload,
-    onOpenInternal: (String) -> Unit,
-    onScrollToOffset: (Int) -> Unit,
+    loadImage: (suspend (String) -> FilePayload)? = null,
+    onOpenInternal: (String) -> Unit = {},
+    onScrollToOffset: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -73,9 +73,12 @@ fun MarkdownView(
         Markwon.builder(context)
             .usePlugin(ImagesPlugin.create(object : ImagesPlugin.ImagesConfigure {
                 override fun configureImages(plugin: ImagesPlugin) {
-                    plugin.addSchemeHandler(
-                        ForgeImageSchemeHandler { path -> loader(path).bytes },
-                    )
+                    val currentLoader = loader
+                    if (currentLoader != null) {
+                        plugin.addSchemeHandler(
+                            ForgeImageSchemeHandler { path -> currentLoader(path).bytes },
+                        )
+                    }
                     plugin.addSchemeHandler(OkHttpNetworkSchemeHandler.create(OkHttpClient()))
                     plugin.placeholderProvider { ColorDrawable(AndroidColor.TRANSPARENT) }
                     plugin.errorHandler { _, _ ->
@@ -187,6 +190,22 @@ private fun handleLink(
             context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
+}
+
+/**
+ * Renders a standalone Markdown block (issue/PR/release text) without repository-relative
+ * image resolution. Network images and external links still work.
+ */
+@Composable
+fun MarkdownBody(markdown: String, modifier: Modifier = Modifier) {
+    MarkdownView(
+        markdown = markdown,
+        currentPath = "",
+        loadImage = null,
+        onOpenInternal = {},
+        onScrollToOffset = {},
+        modifier = modifier,
+    )
 }
 
 /**

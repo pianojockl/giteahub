@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -62,11 +63,13 @@ import org.pianojockl.giteahub.data.model.CommitFile
 import org.pianojockl.giteahub.data.model.CommitInfo
 import org.pianojockl.giteahub.data.model.PullRequestDetail
 import org.pianojockl.giteahub.data.model.PullRequestSummary
+import org.pianojockl.giteahub.ui.components.Avatar
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.LinkMenuButton
 import org.pianojockl.giteahub.ui.components.LinkMenuCopyItem
 import org.pianojockl.giteahub.ui.components.LoadingBox
+import org.pianojockl.giteahub.ui.markdown.MarkdownBody
 import org.pianojockl.giteahub.ui.relativeTime
 
 data class PullRequestListState(val loading: Boolean = true, val pulls: List<PullRequestSummary> = emptyList(), val error: String? = null)
@@ -173,17 +176,30 @@ fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> U
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
-                                    buildString {
-                                        append(pull.state)
-                                        if (pull.headRef.isNotBlank() && pull.baseRef.isNotBlank()) append(" · ${pull.headRef} → ${pull.baseRef}")
-                                        append(" · ${pull.author}")
-                                        append(" · ${relativeTime(pull.updatedAt)}")
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Avatar(pull.authorAvatarUrl, pull.author, size = 22.dp)
+                                    Text(
+                                        buildString {
+                                            append(pull.state)
+                                            if (pull.headRef.isNotBlank() && pull.baseRef.isNotBlank()) append(" · ${pull.headRef} → ${pull.baseRef}")
+                                            append(" · ${pull.author}")
+                                            append(" · ${relativeTime(pull.updatedAt)}")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
+                        }
+                    }
+                    if (state.pulls.size >= 30) {
+                        item(key = "truncated") {
+                            Text(
+                                "Showing the first ${state.pulls.size} pull requests — more may exist. Open the forge for the complete list.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                            )
                         }
                     }
                 }
@@ -241,18 +257,21 @@ fun PullRequestDetailScreen(
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(15.dp)) {
                             Text(detail.summary.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                buildString {
-                                    append(if (detail.merged) "merged" else detail.summary.state)
-                                    if (detail.summary.isDraft) append(" · draft")
-                                    detail.mergeable?.let { append(if (it) " · mergeable" else " · not mergeable") }
-                                    append(" · ${detail.summary.author}")
-                                    append(" · ${detail.summary.headRef} → ${detail.summary.baseRef}")
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Avatar(detail.summary.authorAvatarUrl, detail.summary.author, size = 24.dp)
+                                Text(
+                                    buildString {
+                                        append(if (detail.merged) "merged" else detail.summary.state)
+                                        if (detail.summary.isDraft) append(" · draft")
+                                        detail.mergeable?.let { append(if (it) " · mergeable" else " · not mergeable") }
+                                        append(" · ${detail.summary.author}")
+                                        append(" · ${detail.summary.headRef} → ${detail.summary.baseRef}")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 "Commits ${detail.commitsCount} · Files ${detail.changedFiles} · +${detail.additions} −${detail.deletions}",
@@ -261,7 +280,7 @@ fun PullRequestDetailScreen(
                             )
                             if (detail.body.isNotBlank()) {
                                 Spacer(Modifier.height(8.dp))
-                                SelectionContainer { Text(detail.body, style = MaterialTheme.typography.bodyMedium) }
+                                MarkdownBody(detail.body, modifier = Modifier.fillMaxWidth())
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(

@@ -49,6 +49,8 @@ class FavoritesViewModel(
     private val _removed = MutableStateFlow<String?>(null)
     val removed: StateFlow<String?> = _removed.asStateFlow()
 
+    private var lastRemoved: Favorite? = null
+
     fun setSortField(field: RepoSortField) {
         settings.setRepoSortField(field)
         // Older favorites may not have size/stars/forks metadata yet; populate it on demand.
@@ -112,9 +114,20 @@ class FavoritesViewModel(
     }
 
     fun remove(favorite: Favorite) {
+        lastRemoved = favorite
         viewModelScope.launch {
             repositories.removeFavorite(favorite.id)
             _removed.value = "${favorite.owner}/${favorite.repo}"
+        }
+    }
+
+    fun undoRemove() {
+        val favorite = lastRemoved ?: return
+        lastRemoved = null
+        viewModelScope.launch {
+            repositories.restoreFavorite(favorite)
+                .onSuccess { _message.value = "Restored ${favorite.owner}/${favorite.repo}." }
+                .onFailure { _message.value = "Could not restore ${favorite.owner}/${favorite.repo}: ${it.message ?: "unknown error"}" }
         }
     }
 

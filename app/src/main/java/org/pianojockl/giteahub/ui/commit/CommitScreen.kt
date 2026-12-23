@@ -3,6 +3,7 @@
 package org.pianojockl.giteahub.ui.commit
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -58,6 +60,7 @@ import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.LinkMenuButton
 import org.pianojockl.giteahub.ui.components.LinkMenuCopyItem
+import org.pianojockl.giteahub.ui.components.openInBrowser
 import org.pianojockl.giteahub.ui.components.LoadingBox
 import org.pianojockl.giteahub.ui.relativeTime
 
@@ -136,6 +139,7 @@ fun CommitScreen(
 
 @Composable
 private fun CommitContent(detail: CommitDetail, status: CommitStatus?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val addedColor = if (dark) Color(0xFFA6E3A1) else Color(0xFF40A02B)
     val removedColor = if (dark) Color(0xFFF38BA8) else Color(0xFFD20F39)
@@ -214,10 +218,14 @@ private fun CommitContent(detail: CommitDetail, status: CommitStatus?, modifier:
                             },
                         )
                         status.statuses.take(6).forEach { item ->
+                            val url = item.targetUrl
                             Text(
                                 text = "· ${item.context}: ${item.state}" + if (item.description.isNotBlank()) " — ${item.description}" else "",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (url != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = if (url != null) {
+                                    Modifier.clickable { openInBrowser(context, url) }
+                                } else Modifier,
                             )
                         }
                     }

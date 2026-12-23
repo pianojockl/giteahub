@@ -2,6 +2,11 @@ package org.pianojockl.giteahub
 
 import android.app.Application
 import android.content.Context
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
 import org.pianojockl.giteahub.data.AccountRepository
 import org.pianojockl.giteahub.data.CacheManager
 import org.pianojockl.giteahub.data.RepositoryStore
@@ -12,7 +17,7 @@ import org.pianojockl.giteahub.data.forge.ForgeApiFactory
 import org.pianojockl.giteahub.data.offline.OfflineStore
 import org.pianojockl.giteahub.data.settings.SettingsRepository
 
-class GiteaHubApp : Application() {
+class GiteaHubApp : Application(), SingletonImageLoader.Factory {
 
     lateinit var container: AppContainer
         private set
@@ -21,6 +26,12 @@ class GiteaHubApp : Application() {
         super.onCreate()
         container = AppContainer(this)
     }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .components { add(OkHttpNetworkFetcherFactory()) }
+            .crossfade(true)
+            .build()
 }
 
 /** Process-wide dependencies. */

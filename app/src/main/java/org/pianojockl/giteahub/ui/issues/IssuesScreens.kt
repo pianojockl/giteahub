@@ -56,11 +56,13 @@ import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.IssueComment
 import org.pianojockl.giteahub.data.model.IssueDetail
 import org.pianojockl.giteahub.data.model.IssueSummary
+import org.pianojockl.giteahub.ui.components.Avatar
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.LinkMenuButton
 import org.pianojockl.giteahub.ui.components.LinkMenuCopyItem
 import org.pianojockl.giteahub.ui.components.LoadingBox
+import org.pianojockl.giteahub.ui.markdown.MarkdownBody
 import org.pianojockl.giteahub.ui.relativeTime
 
 data class IssueListState(val loading: Boolean = true, val issues: List<IssueSummary> = emptyList(), val error: String? = null)
@@ -174,6 +176,16 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
                             }
                         }
                     }
+                    if (state.issues.size >= 30) {
+                        item(key = "truncated") {
+                            Text(
+                                "Showing the first ${state.issues.size} issues — more may exist. Open the forge for the complete list.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -219,20 +231,23 @@ fun IssueDetailScreen(viewModel: IssueDetailViewModel, onBack: () -> Unit, modif
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(15.dp)) {
                             Text(detail.summary.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "${detail.summary.state} · ${detail.summary.author}" +
-                                    (detail.createdAt?.let { " · opened ${relativeTime(it)}" } ?: ""),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Avatar(detail.summary.authorAvatarUrl, detail.summary.author, size = 24.dp)
+                                Text(
+                                    "${detail.summary.state} · ${detail.summary.author}" +
+                                        (detail.createdAt?.let { " · opened ${relativeTime(it)}" } ?: ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             if (detail.labels.isNotEmpty()) {
                                 Spacer(Modifier.height(6.dp))
                                 Text("Labels: ${detail.labels.joinToString(", ")}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             }
                             if (detail.body.isNotBlank()) {
                                 Spacer(Modifier.height(10.dp))
-                                SelectionContainer { Text(detail.body, style = MaterialTheme.typography.bodyMedium) }
+                                MarkdownBody(detail.body, modifier = Modifier.fillMaxWidth())
                             }
                         }
                     }
@@ -246,13 +261,16 @@ fun IssueDetailScreen(viewModel: IssueDetailViewModel, onBack: () -> Unit, modif
                 items(state.comments) { comment ->
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(13.dp)) {
-                            Text(
-                                "${comment.author}" + (comment.createdAt?.let { " · ${relativeTime(it)}" } ?: ""),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            SelectionContainer { Text(comment.body, style = MaterialTheme.typography.bodyMedium) }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Avatar(comment.authorAvatarUrl, comment.author, size = 22.dp)
+                                Text(
+                                    "${comment.author}" + (comment.createdAt?.let { " · ${relativeTime(it)}" } ?: ""),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            MarkdownBody(comment.body, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }

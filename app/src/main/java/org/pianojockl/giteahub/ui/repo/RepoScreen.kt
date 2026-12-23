@@ -51,12 +51,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +78,7 @@ import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.FilePayload
 import org.pianojockl.giteahub.data.model.FileSortField
 import org.pianojockl.giteahub.data.model.ForgeKind
+import org.pianojockl.giteahub.data.model.RefInfo
 import org.pianojockl.giteahub.data.model.RefKind
 import org.pianojockl.giteahub.data.model.RefSet
 import org.pianojockl.giteahub.data.model.RepoEntry
@@ -676,111 +680,130 @@ private fun RefPickerDialog(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var kind by remember(refs) {
-        mutableStateOf(
-            if (refs != null && refs.tags.any { it.name == currentRef } && refs.branches.none { it.name == currentRef }) {
-                RefKind.TAG
-            } else {
-                RefKind.BRANCH
-            },
-        )
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Branch or tag") },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (refs != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = kind == RefKind.BRANCH,
-                            onClick = { kind = RefKind.BRANCH },
-                            label = { Text("Branches (${refs.branches.size})") },
-                        )
-                        FilterChip(
-                            selected = kind == RefKind.TAG,
-                            onClick = { kind = RefKind.TAG },
-                            label = { Text("Tags (${refs.tags.size})") },
-                        )
-                    }
+    var query by remember { mutableStateOf("") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Branch or tag",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Search branches and tags") },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (loading && refs == null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Loading branches and tags…")
                 }
-                if (loading && refs == null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text("Loading branches and tags…")
-                    }
+            }
+            if (error != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ErrorBanner(error)
+                    TextButton(onClick = onRetry) { Text("Try again") }
                 }
-                if (error != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ErrorBanner(error)
-                        TextButton(onClick = onRetry) { Text("Try again") }
-                    }
-                }
-                if (refs != null) {
-                    val choices = if (kind == RefKind.BRANCH) refs.branches else refs.tags
-                    if (choices.isEmpty()) {
-                        Text(
-                            if (kind == RefKind.BRANCH) "This repository has no branches." else "This repository has no tags.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            items(choices, key = { it.name }) { info ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onSelect(info.name) }
-                                        .padding(horizontal = 4.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = info.name,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = if (info.name == currentRef) FontWeight.SemiBold else FontWeight.Normal,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (info.isDefault || info.sha.isNotBlank()) {
-                                            Text(
-                                                text = buildString {
-                                                    if (info.isDefault) append("default branch")
-                                                    if (info.isDefault && info.sha.isNotBlank()) append(" · ")
-                                                    if (info.sha.isNotBlank()) append(info.sha.take(7))
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                    if (info.name == currentRef) {
-                                        Spacer(Modifier.width(8.dp))
-                                        Icon(
-                                            Icons.Filled.Check,
-                                            contentDescription = "Selected revision",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
+            }
+            if (refs != null) {
+                val q = query.trim()
+                val filteredBranches = refs.branches.filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }
+                val filteredTags = refs.tags.filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }
+                if (filteredBranches.isEmpty() && filteredTags.isEmpty()) {
+                    Text(
+                        if (q.isEmpty()) "This repository has no branches or tags." else "No branches or tags match “$q”.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (filteredBranches.isNotEmpty()) {
+                            item(key = "branches-header") {
+                                RefSectionLabel("Branches (${filteredBranches.size})")
+                            }
+                            items(filteredBranches, key = { "branch-${it.name}" }) { info ->
+                                RefOptionRow(info, selected = info.name == currentRef, onClick = { onSelect(info.name) })
+                            }
+                        }
+                        if (filteredTags.isNotEmpty()) {
+                            item(key = "tags-header") {
+                                RefSectionLabel("Tags (${filteredTags.size})")
+                            }
+                            items(filteredTags, key = { "tag-${it.name}" }) { info ->
+                                RefOptionRow(info, selected = info.name == currentRef, onClick = { onSelect(info.name) })
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
-        },
+        }
+    }
+}
+
+@Composable
+private fun RefSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
     )
+}
+
+@Composable
+private fun RefOptionRow(info: RefInfo, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = info.name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (info.isDefault || info.sha.isNotBlank()) {
+                Text(
+                    text = buildString {
+                        if (info.isDefault) append("default branch")
+                        if (info.isDefault && info.sha.isNotBlank()) append(" · ")
+                        if (info.sha.isNotBlank()) append(info.sha.take(7))
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (selected) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = "Selected revision",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
 }
 
 @Composable

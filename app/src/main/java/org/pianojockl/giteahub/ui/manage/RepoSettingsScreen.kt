@@ -57,6 +57,7 @@ import org.pianojockl.giteahub.data.model.RepositoryDetails
 import org.pianojockl.giteahub.data.model.SocialEntry
 import org.pianojockl.giteahub.data.model.SocialKind
 import org.pianojockl.giteahub.data.model.UserSummary
+import org.pianojockl.giteahub.ui.components.Avatar
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.InfoBanner
 import org.pianojockl.giteahub.ui.components.LoadingBox
@@ -107,7 +108,8 @@ class RepoSettingsViewModel(private val repositories: RepositoryStore, private v
                     loading = false, details = details, languages = languages, collaborators = collab,
                     name = details.repo, description = details.description, defaultBranch = details.defaultBranch,
                     topicsText = details.topics.joinToString(", "), private = details.isPrivate,
-                    archived = details.isArchived, hasIssues = true, hasWiki = true, hasPullRequests = true,
+                    archived = details.isArchived, hasIssues = details.hasIssues, hasWiki = details.hasWiki,
+                    hasPullRequests = details.hasPullRequests,
                 )
             }.onFailure { _state.value = _state.value.copy(loading = false, error = friendlyMessage(it)) }
         }
@@ -132,6 +134,7 @@ class RepoSettingsViewModel(private val repositories: RepositoryStore, private v
                     busy = false, details = details, message = "Repository settings saved.",
                     name = details.repo, description = details.description, defaultBranch = details.defaultBranch,
                     topicsText = details.topics.joinToString(", "), private = details.isPrivate, archived = details.isArchived,
+                    hasIssues = details.hasIssues, hasWiki = details.hasWiki, hasPullRequests = details.hasPullRequests,
                 )
                 _savedEvent.value = System.currentTimeMillis()
                 runCatching { repositories.listCollaborators(favoriteId) }.onSuccess { _state.value = _state.value.copy(collaborators = it) }
@@ -317,7 +320,8 @@ fun RepoSettingsScreen(
                 item(key = "collaborators") {
                     SectionCard("Collaborators") {
                         state.collaborators.forEach { user ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Avatar(user.avatarUrl, user.login, size = 26.dp)
                                 Text(user.login, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { viewModel.removeCollaborator(user.login) }, enabled = !state.busy) { Text("Remove") }
                             }
@@ -339,7 +343,8 @@ fun RepoSettingsScreen(
                         }
                         if (state.socialLoading) Text("Loading…")
                         state.social.forEach { entry ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Avatar(entry.avatarUrl, entry.title, size = 26.dp)
                                 Column(Modifier.weight(1f)) {
                                     Text(entry.title, style = MaterialTheme.typography.bodyMedium)
                                     entry.subtitle?.takeIf { it.isNotBlank() }?.let {

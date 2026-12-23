@@ -34,13 +34,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,9 +50,11 @@ import org.pianojockl.giteahub.data.FileTypes
 import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.ReleaseInfo
+import org.pianojockl.giteahub.ui.components.Avatar
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.LoadingBox
+import org.pianojockl.giteahub.ui.markdown.MarkdownBody
 import org.pianojockl.giteahub.ui.components.openInBrowser
 import org.pianojockl.giteahub.ui.relativeTime
 
@@ -78,7 +80,7 @@ class ReleasesViewModel(private val repositories: RepositoryStore, private val f
 
 @Composable
 fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     Scaffold(
         modifier = modifier,
@@ -125,20 +127,23 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
                                 if (release.isDraft) Text("draft", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                                 if (release.isPrerelease) Text("pre-release", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                             }
-                            Text(
-                                buildString {
-                                    append(release.tagName)
-                                    if (release.author.isNotBlank()) append(" · ${release.author}")
-                                    release.publishedAt?.let { append(" · ${relativeTime(it)}") }
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (release.author.isNotBlank()) {
+                                    Avatar(release.authorAvatarUrl, release.author, size = 18.dp)
+                                }
+                                Text(
+                                    buildString {
+                                        append(release.tagName)
+                                        if (release.author.isNotBlank()) append(" · ${release.author}")
+                                        release.publishedAt?.let { append(" · ${relativeTime(it)}") }
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             if (release.body.isNotBlank()) {
                                 Spacer(Modifier.height(8.dp))
-                                SelectionContainer {
-                                    Text(release.body, style = MaterialTheme.typography.bodyMedium)
-                                }
+                                MarkdownBody(release.body, modifier = Modifier.fillMaxWidth())
                             }
                             Spacer(Modifier.height(6.dp))
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -161,6 +166,15 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
                                     }
                                 }
                             }
+                        }
+                    }
+                    if (state.releases.size >= 30) {
+                        item(key = "truncated") {
+                            Text(
+                                "Showing the first ${state.releases.size} releases — more may exist. Open the forge for the complete list.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

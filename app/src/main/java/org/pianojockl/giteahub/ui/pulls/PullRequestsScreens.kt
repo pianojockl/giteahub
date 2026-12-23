@@ -77,6 +77,7 @@ import org.pianojockl.giteahub.data.model.IssueComment
 import org.pianojockl.giteahub.data.model.PullRequestDetail
 import org.pianojockl.giteahub.data.model.PullRequestSummary
 import org.pianojockl.giteahub.ui.components.Avatar
+import org.pianojockl.giteahub.ui.components.DiffFileCard
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.InfoBanner
@@ -437,8 +438,6 @@ fun PullRequestDetailScreen(
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val added = if (dark) Color(0xFFA6E3A1) else Color(0xFF40A02B)
     val removed = if (dark) Color(0xFFF38BA8) else Color(0xFFD20F39)
-    val hunk = if (dark) Color(0xFF89B4FA) else Color(0xFF1E66F5)
-    val context = MaterialTheme.colorScheme.onSurface
 
     if (showMerge && detail != null) {
         MergeDialog(
@@ -664,55 +663,7 @@ fun PullRequestDetailScreen(
                     item(key = "no-diff") { Text("No diff was returned for this pull request.", style = MaterialTheme.typography.bodySmall) }
                 }
                 items(state.files, key = { "pf-${it.filename}" }) { file ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(file.filename, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                                file.previousFilename?.let { Text("renamed from $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                Text("${file.status} · +${file.additions} −${file.deletions}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            val patch = file.patch
-                            if (patch != null) {
-                                val lines = remember(patch) { patch.split('\n') }
-                                val annotated = remember(lines, added, removed, hunk, context) {
-                                    buildAnnotatedString {
-                                        lines.forEachIndexed { index, line ->
-                                            val start = length
-                                            append(line)
-                                            val style = when {
-                                                line.startsWith("@@") -> SpanStyle(color = hunk, fontWeight = FontWeight.Medium)
-                                                line.startsWith("+") -> SpanStyle(color = added, background = added.copy(alpha = 0.10f))
-                                                line.startsWith("-") -> SpanStyle(color = removed, background = removed.copy(alpha = 0.10f))
-                                                else -> SpanStyle(color = context)
-                                            }
-                                            addStyle(style, start, length)
-                                            if (index != lines.lastIndex) append('\n')
-                                        }
-                                    }
-                                }
-                                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).horizontalScroll(rememberScrollState())) {
-                                    SelectionContainer {
-                                        Text(
-                                            annotated,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 12.sp,
-                                            lineHeight = 19.sp,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                        )
-                                    }
-                                }
-                            } else {
-                                Text(
-                                    if (file.binary) "Binary file — no textual diff." else "No textual diff available (rename/mode-only or oversized patch).",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(12.dp),
-                                )
-                            }
-                        }
-                    }
+                    DiffFileCard(file = file)
                 }
             }
         }

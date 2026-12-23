@@ -13,6 +13,27 @@ and the interactive half of Issues/PRs is still missing.
 
 ---
 
+## Progress log
+
+### In progress: v0.8.0 "Interactive" (2026-12-23, target 0.8.0)
+
+Implemented and passing tests locally/CI for:
+- §1 P0 items 1–8 (Markdown bodies, real feature toggles, removal undo, avatars via Coil,
+  offline/stale banner, pull-to-refresh, searchable ref bottom sheet, list truncation
+  notices) and §1 P1 items 11, 12 (pagination for issues/PRs/releases; shared chunked
+  `DiffCard`; inline comment pagination and fully virtualized per-line diffs remain
+  polish), 14 (tappable checks + checks on PR detail), 16 (partially: star/watch truth
+  still open), 21 partial (DiffCard).
+- Epic A.1–A.5: comment on issues/PRs, create issues, close/reopen issues and PRs,
+  merge PRs (merge/squash/rebase confirmation), PR comments and checks.
+
+Still open for v0.8.x / follow-up: comment pagination (first 50 only), true per-line lazy
+diff rendering (currently chunked 80-line text blocks), star/watch truth and `canAdmin`
+gating of repository settings, comment threading. The §4 sequence below continues with
+v0.9.0 "Discovery & adaptive".
+
+---
+
 ## 0. Working rules (read before touching anything)
 
 - **No Android SDK on this machine (FreeBSD).** Never run `./gradlew` locally. Push to

@@ -10,7 +10,7 @@ Built with Kotlin and Jetpack Compose, in the Catppuccin colour palette.
 Planned work (UI improvements, new features, technical debt) is tracked in
 [ROADMAP.md](ROADMAP.md).
 
-## Features (0.7.0)
+## Features (0.8.0)
 
 - [x] Local favorites from GitHub and self-hosted Gitea/Forgejo, added by URL
 - [x] Browse an account's own/collaborator/organization repositories and its starred repositories, then add any of them to favorites
@@ -92,13 +92,16 @@ Editing is **off by default**. Add an optional **write token** when creating an 
 - **Create/upload/delete:** with a write token, the repository overflow menu offers *New text file* (UTF-8 up to 512 KB) and *Upload file* (binary up to 2 MB). Existing paths are not overwritten; use editing for existing text files. File viewer menu has *Delete file…* with confirmation, which commits a delete on the current branch (or the default branch when viewing a tag).
 - **Branches:** *Manage branches* creates branches from the favorite's default branch and deletes non-default branches with inline confirmation. Protected/default branches are rejected by the forge.
 - **Pull requests:** the editor offers *Commit to a new branch and open a pull request*. It creates the branch from the current branch, commits the edit on the new branch, and opens a PR into the current branch. If the commit fails, the freshly created branch is removed; if the PR creation fails, the commit stays on the new branch and the failure is reported. The base branch is never modified directly.
+- **Issues and PRs:** with a write token, comment (Markdown), create issues, close/reopen issues and PRs, and merge PRs with merge/squash/rebase. Merging is disabled when the forge reports the PR as not mergeable; confirmation names the method.
 
 ## Current limitations
 
 - Snapshots cover the default branch only; browsing another branch/tag offline requires caching it while online or refreshing after switching the snapshot's branch by changing the favorite's default branch upstream.
 - Offline History prefetches the newest three pages; older pages and unviewed diffs require a connection.
 - Editing supports existing UTF-8 text files up to 512 KB. New files can be text up to 512 KB or uploaded binary files up to 2 MB; binary files cannot be edited, renamed or downloaded in-app afterwards (view/share/download existing binaries as before). Renaming is not implemented. Protected branches and server-side rules still apply.
-- Pull request creation is supported, and PRs/issues/releases can be read, but reviewing, merging, closing, creating/commenting on issues and releases editing are not implemented. Repository collaboration management uses the opt-in write token.
+- Inline code-review comments on diff lines, review approval/request-changes flows, labels/milestones/assignees editing, editing existing issue/PR text, and issue/PR deletion are not implemented yet. Releases remain read-only; release assets open in the browser. All issue/PR write actions use the opt-in write token.
+- Pagination covers issues, pull requests and releases; issue/PR comments currently load the first page (50) only.
+- Comment-on-comment threading is shown as a flat list (the forge's parent relationship is not represented yet).
 - Explore and repository browsing require a connected account with a read token; public unauthenticated search is not supported yet. Starred/Watched lists and star/watch toggles are best-effort and depend on the forge's API permissions.
 - File-scoped history is fetched live and is not cached for offline use.
 - Backups exclude tokens, offline snapshots, cached files and account write tokens. Restored accounts without tokens show *Set token* in Accounts; existing favorites/accounts are kept when restoring (merge, not replace).
@@ -121,12 +124,12 @@ Every successful run uploads a versioned APK as the `giteahub-debug` workflow ar
 Tags named `v*` also publish a GitHub Release. The debug signing key is cached in CI, so
 new builds install over older ones with `adb install -r`.
 
-Latest APK: [v0.7.0](https://github.com/pianojockl/giteahub/releases/latest), or download
-`giteahub-0.7.0-debug.apk` from the releases page and open it on the phone. With `gh`:
+Latest APK: [v0.8.0](https://github.com/pianojockl/giteahub/releases/latest), or download
+`giteahub-0.8.0-debug.apk` from the releases page and open it on the phone. With `gh`:
 
 ```sh
-gh release download v0.7.0 --repo pianojockl/giteahub --pattern '*.apk'
-adb install -r giteahub-0.7.0-debug.apk
+gh release download v0.8.0 --repo pianojockl/giteahub --pattern '*.apk'
+adb install -r giteahub-0.8.0-debug.apk
 ```
 
 Requires Android 8.0 (API 26) or newer; compiled and targeted against Android 17 (API 37).

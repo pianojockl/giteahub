@@ -35,8 +35,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +64,7 @@ fun DashboardScreen(
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val snapshots by viewModel.snapshots.collectAsStateWithLifecycle()
     val visits by viewModel.visitStats.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
 
     val hour = LocalTime.now().hour
     val greeting = when (hour) {
@@ -69,10 +72,12 @@ fun DashboardScreen(
         in 12..17 -> "Good afternoon"
         else -> "Good evening"
     }
-    val visited = favorites.mapNotNull { fav -> visits[fav.id]?.let { fav to it } }
-        .sortedWith(compareByDescending<Pair<Favorite, org.pianojockl.giteahub.data.VisitStat>> { it.second.count }
-            .thenByDescending { it.second.lastVisitedAt })
-        .take(5)
+    val visited = remember(favorites, visits) {
+        favorites.mapNotNull { fav -> visits[fav.id]?.let { fav to it } }
+            .sortedWith(compareByDescending<Pair<Favorite, org.pianojockl.giteahub.data.VisitStat>> { it.second.count }
+                .thenByDescending { it.second.lastVisitedAt })
+            .take(5)
+    }
     val offlineCount = snapshots.values.count { it.isReady }
     val offlineBytes = snapshots.values.filter { it.isReady }.sumOf { it.sizeBytes }
 
@@ -90,8 +95,13 @@ fun DashboardScreen(
             )
         },
     ) { padding ->
-        LazyColumn(
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = viewModel::refresh,
             modifier = Modifier.padding(padding).fillMaxSize(),
+        ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -183,6 +193,7 @@ fun DashboardScreen(
                 }
             }
             item(key = "bottom-space") { Spacer(Modifier.height(20.dp)) }
+        }
         }
     }
 }

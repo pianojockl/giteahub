@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.pianojockl.giteahub.data.FileTypes
 import org.pianojockl.giteahub.data.model.CommitInfo
+import org.pianojockl.giteahub.data.model.DataOrigin
 import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.FilePayload
 import org.pianojockl.giteahub.data.model.FileSortField
@@ -87,6 +89,7 @@ import org.pianojockl.giteahub.data.model.SortDirection
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.ForgeBadge
+import org.pianojockl.giteahub.ui.components.InfoBanner
 import org.pianojockl.giteahub.ui.components.LinkMenuButton
 import org.pianojockl.giteahub.ui.components.LinkMenuCopyItem
 import org.pianojockl.giteahub.ui.components.LoadingBox
@@ -102,6 +105,7 @@ fun RepoScreen(
     path: String,
     repositoryDetails: RepositoryDetails?,
     languages: Map<String, Long>,
+    dataOrigin: DataOrigin?,
     entries: List<RepoEntry>,
     loading: Boolean,
     error: String?,
@@ -329,9 +333,14 @@ fun RepoScreen(
             }
             return@Scaffold
         }
+        PullToRefreshBox(
+            isRefreshing = loading,
+            onRefresh = onRefresh,
+            modifier = Modifier.padding(padding).fillMaxSize(),
+        ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.padding(padding).fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -371,6 +380,17 @@ fun RepoScreen(
                 }
             }
             if (tab == 0) {
+                if (dataOrigin == DataOrigin.SNAPSHOT || dataOrigin == DataOrigin.STALE_CACHE) {
+                    item(key = "origin") {
+                        InfoBanner(
+                            if (dataOrigin == DataOrigin.SNAPSHOT) {
+                                "Offline copy — showing the downloaded snapshot."
+                            } else {
+                                "Showing a cached listing — the forge could not be reached."
+                            },
+                        )
+                    }
+                }
                 item(key = "sort") {
                     SortControls(
                         field = sortField,
@@ -495,6 +515,7 @@ fun RepoScreen(
                     }
                 }
             }
+        }
         }
     }
 }

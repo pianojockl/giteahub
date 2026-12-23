@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,7 +73,12 @@ import org.pianojockl.giteahub.ui.components.LoadingBox
 import org.pianojockl.giteahub.ui.markdown.MarkdownBody
 import org.pianojockl.giteahub.ui.relativeTime
 
-data class PullRequestListState(val loading: Boolean = true, val pulls: List<PullRequestSummary> = emptyList(), val error: String? = null)
+data class PullRequestListState(
+    val loading: Boolean = true,
+    val refreshing: Boolean = false,
+    val pulls: List<PullRequestSummary> = emptyList(),
+    val error: String? = null,
+)
 data class PullRequestDetailState(
     val loading: Boolean = true,
     val detail: PullRequestDetail? = null,
@@ -92,12 +98,22 @@ class PullRequestsViewModel(private val repositories: RepositoryStore, private v
         load(filter)
     }
     fun retry() = load(current)
-    private fun load(filter: String) {
-        _state.value = PullRequestListState(loading = true)
+    fun refresh() {
+        if (_state.value.loading || _state.value.refreshing) return
+        load(current, refreshing = _state.value.pulls.isNotEmpty())
+    }
+    private fun load(filter: String, refreshing: Boolean = false) {
+        if (refreshing) {
+            _state.value = _state.value.copy(refreshing = true, error = null)
+        } else {
+            _state.value = PullRequestListState(loading = true)
+        }
         viewModelScope.launch {
             runCatching { repositories.listPullRequests(favoriteId, filter) }
                 .onSuccess { _state.value = PullRequestListState(loading = false, pulls = it) }
-                .onFailure { _state.value = PullRequestListState(loading = false, error = friendlyMessage(it)) }
+                .onFailure {
+                    _state.value = _state.value.copy(loading = false, refreshing = false, error = friendlyMessage(it))
+                }
         }
     }
 }
@@ -151,6 +167,11 @@ fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> U
                     )
                 }
             }
+            PullToRefreshBox(
+                isRefreshing = state.refreshing,
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            ) {
             when {
                 state.loading -> LoadingBox(label = "Loading pull requests…")
                 state.error != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -203,6 +224,7 @@ fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> U
                         }
                     }
                 }
+            }
             }
         }
     }

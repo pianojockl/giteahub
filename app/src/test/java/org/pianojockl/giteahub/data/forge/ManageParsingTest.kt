@@ -93,6 +93,7 @@ class ManageParsingTest {
 
         val pr = parseIssueSummary(obj("""{"number": 10, "title": "PR", "pull_request": {}}"""))
         assertTrue(pr.isPullRequest)
+        assertEquals(null, pr.authorAvatarUrl)
 
         val detail = parseIssueDetail(
             obj("""{"number": 9, "title": "Crash", "body": "Details here", "labels": [{"name": "bug"}], "created_at": "2026-12-18T12:00:00Z"}"""),
@@ -138,9 +139,12 @@ class ManageParsingTest {
         assertEquals(3L, detail.changedFiles)
         assertEquals(2L, detail.commitsCount)
 
-        val comment = parseIssueComment(obj("""{"user": {"login": "dave"}, "body": "Thanks", "created_at": "2026-12-18T12:00:00Z"}"""))
+        val comment = parseIssueComment(
+            obj("""{"user": {"login": "dave", "avatar_url": "https://avatars/dave"}, "body": "Thanks", "created_at": "2026-12-18T12:00:00Z"}"""),
+        )
         assertEquals("dave", comment.author)
         assertEquals("Thanks", comment.body)
+        assertEquals("https://avatars/dave", comment.authorAvatarUrl)
     }
 
     @Test
@@ -184,7 +188,10 @@ class ManageParsingTest {
                   "size": 100,
                   "pushed_at": "2026-12-18T12:00:00Z",
                   "parent": {"full_name": "upstream/demo"},
-                  "permissions": {"admin": true}
+                  "permissions": {"admin": true},
+                  "has_issues": false,
+                  "has_wiki": true,
+                  "has_pull_requests": false
                 }
                 """,
             ),
@@ -199,5 +206,8 @@ class ManageParsingTest {
         assertEquals("upstream/demo", details.parent)
         assertTrue(details.canAdmin)
         assertTrue(details.isArchived)
+        assertFalse(details.hasIssues)
+        assertTrue(details.hasWiki)
+        assertFalse(details.hasPullRequests)
     }
 }

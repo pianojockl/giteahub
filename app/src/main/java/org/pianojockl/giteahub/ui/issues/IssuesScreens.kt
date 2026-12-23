@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,7 +66,12 @@ import org.pianojockl.giteahub.ui.components.LoadingBox
 import org.pianojockl.giteahub.ui.markdown.MarkdownBody
 import org.pianojockl.giteahub.ui.relativeTime
 
-data class IssueListState(val loading: Boolean = true, val issues: List<IssueSummary> = emptyList(), val error: String? = null)
+data class IssueListState(
+    val loading: Boolean = true,
+    val refreshing: Boolean = false,
+    val issues: List<IssueSummary> = emptyList(),
+    val error: String? = null,
+)
 data class IssueDetailState(
     val loading: Boolean = true,
     val detail: IssueDetail? = null,
@@ -84,12 +90,22 @@ class IssuesViewModel(private val repositories: RepositoryStore, private val fav
         load(stateName)
     }
     fun retry() = load(current)
-    private fun load(filter: String) {
-        _state.value = IssueListState(loading = true)
+    fun refresh() {
+        if (_state.value.loading || _state.value.refreshing) return
+        load(current, refreshing = _state.value.issues.isNotEmpty())
+    }
+    private fun load(filter: String, refreshing: Boolean = false) {
+        if (refreshing) {
+            _state.value = _state.value.copy(refreshing = true, error = null)
+        } else {
+            _state.value = IssueListState(loading = true)
+        }
         viewModelScope.launch {
             runCatching { repositories.listIssues(favoriteId, filter) }
                 .onSuccess { _state.value = IssueListState(loading = false, issues = it) }
-                .onFailure { _state.value = IssueListState(loading = false, error = friendlyMessage(it)) }
+                .onFailure {
+                    _state.value = _state.value.copy(loading = false, refreshing = false, error = friendlyMessage(it))
+                }
         }
     }
 }
@@ -142,6 +158,11 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
                     )
                 }
             }
+            PullToRefreshBox(
+                isRefreshing = state.refreshing,
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            ) {
             when {
                 state.loading -> LoadingBox(label = "Loading issues…")
                 state.error != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -187,6 +208,7 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -12,6 +12,7 @@ import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.VisitStore
 import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.CommitInfo
+import org.pianojockl.giteahub.data.model.DataOrigin
 import org.pianojockl.giteahub.data.model.Favorite
 import org.pianojockl.giteahub.data.model.FileSort
 import org.pianojockl.giteahub.data.model.FileSortField
@@ -113,6 +114,9 @@ class RepoViewModel(
     private val _languages = MutableStateFlow<Map<String, Long>>(emptyMap())
     val languages: StateFlow<Map<String, Long>> = _languages.asStateFlow()
 
+    private val _dataOrigin = MutableStateFlow<DataOrigin?>(null)
+    val dataOrigin: StateFlow<DataOrigin?> = _dataOrigin.asStateFlow()
+
     private val _branchBusy = MutableStateFlow(false)
     val branchBusy: StateFlow<Boolean> = _branchBusy.asStateFlow()
 
@@ -206,6 +210,7 @@ class RepoViewModel(
             result
                 .onSuccess {
                     rawEntries = it
+                    _dataOrigin.value = repositories.directoryOrigin(favoriteId, ref, path)
                     _loading.value = false
                     // Keep existing dates sorted while replacement dates are fetched.
                     publishEntries()
@@ -213,6 +218,7 @@ class RepoViewModel(
                 }
                 .onFailure {
                     _loading.value = false
+                    _dataOrigin.value = null
                     _error.value = friendlyMessage(it)
                 }
         }

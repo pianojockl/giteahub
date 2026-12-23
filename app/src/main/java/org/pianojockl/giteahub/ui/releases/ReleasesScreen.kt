@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -60,6 +61,7 @@ import org.pianojockl.giteahub.ui.relativeTime
 
 data class ReleasesUiState(
     val loading: Boolean = true,
+    val refreshing: Boolean = false,
     val releases: List<ReleaseInfo> = emptyList(),
     val error: String? = null,
 )
@@ -68,12 +70,22 @@ class ReleasesViewModel(private val repositories: RepositoryStore, private val f
     private val _state = MutableStateFlow(ReleasesUiState())
     val state: StateFlow<ReleasesUiState> = _state.asStateFlow()
     init { load() }
-    fun load() {
-        _state.value = ReleasesUiState(loading = true)
+    fun refresh() {
+        if (_state.value.loading || _state.value.refreshing) return
+        load(refreshing = _state.value.releases.isNotEmpty())
+    }
+    fun load(refreshing: Boolean = false) {
+        if (refreshing) {
+            _state.value = _state.value.copy(refreshing = true, error = null)
+        } else {
+            _state.value = ReleasesUiState(loading = true)
+        }
         viewModelScope.launch {
             runCatching { repositories.listReleases(favoriteId) }
                 .onSuccess { _state.value = ReleasesUiState(loading = false, releases = it) }
-                .onFailure { _state.value = ReleasesUiState(loading = false, error = friendlyMessage(it)) }
+                .onFailure {
+                    _state.value = _state.value.copy(loading = false, refreshing = false, error = friendlyMessage(it))
+                }
         }
     }
 }
@@ -95,6 +107,11 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
             )
         },
     ) { padding ->
+        PullToRefreshBox(
+            isRefreshing = state.refreshing,
+            onRefresh = viewModel::refresh,
+            modifier = Modifier.padding(padding).fillMaxSize(),
+        ) {
         when {
             state.loading -> LoadingBox(Modifier.padding(padding), "Loading releases…")
             state.error != null -> Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -179,6 +196,7 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
                     }
                 }
             }
+        }
         }
     }
 }

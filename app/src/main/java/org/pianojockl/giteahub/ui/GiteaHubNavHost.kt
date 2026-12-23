@@ -397,6 +397,7 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val canWrite by viewModel.canWrite.collectAsStateWithLifecycle()
             val repositoryDetails by viewModel.repositoryDetails.collectAsStateWithLifecycle()
             val languages by viewModel.languages.collectAsStateWithLifecycle()
+            val dataOrigin by viewModel.dataOrigin.collectAsStateWithLifecycle()
             val branchBusy by viewModel.branchBusy.collectAsStateWithLifecycle()
             val branchError by viewModel.branchError.collectAsStateWithLifecycle()
             val branchMessage by viewModel.branchMessage.collectAsStateWithLifecycle()
@@ -411,6 +412,7 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 path = path,
                 repositoryDetails = repositoryDetails,
                 languages = languages,
+                dataOrigin = dataOrigin,
                 entries = entries,
                 loading = loading,
                 error = error,

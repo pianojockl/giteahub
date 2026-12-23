@@ -76,6 +76,14 @@ class RepositoryStore(
     private val offlineDao = database.offlineDao()
     private val draftDao = database.draftDao()
     private val knownTags = mutableMapOf<Long, Set<String>>()
+    private val directoryOrigins = java.util.concurrent.ConcurrentHashMap<String, DataOrigin>()
+
+    private fun directoryKey(favoriteId: Long, refName: String, path: String): String =
+        "$favoriteId|$refName|$path"
+
+    /** Where the most recent directory listing for [path] at [refName] came from. */
+    fun directoryOrigin(favoriteId: Long, refName: String, path: String): DataOrigin? =
+        directoryOrigins[directoryKey(favoriteId, refName, path)]
 
     val favorites: Flow<List<Favorite>> = favoriteDao.observeAll().map { list ->
         sortFavorites(list.map { it.toFavorite() })
@@ -265,8 +273,16 @@ class RepositoryStore(
         refName: String,
         forceRefresh: Boolean = false,
     ): List<RepoEntry> = withContext(Dispatchers.IO) {
+        val originKey = directoryKey(favoriteId, refName, path)
+        fun record(origin: DataOrigin): DataOrigin {
+            directoryOrigins[originKey] = origin
+            return origin
+        }
         if (!offline.isNetworkAvailable()) {
-            offline.listDirectory(favoriteId, refName, path)?.let { return@withContext it }
+            offline.listDirectory(favoriteId, refName, path)?.let {
+                record(DataOrigin.SNAPSHOT)
+                return@withContext it
+            }
         }
         val now = System.currentTimeMillis()
         val cachedEntity = cacheDao.getDirectory(favoriteId, refName, path)
@@ -274,6 +290,7 @@ class RepositoryStore(
         if (!forceRefresh && cachedEntity != null && cachedEntries != null &&
             now - cachedEntity.fetchedAt < DIRECTORY_TTL_MS
         ) {
+            record(DataOrigin.FRESH_CACHE)
             return@withContext cachedEntries
         }
         try {
@@ -289,15 +306,20 @@ class RepositoryStore(
                     fetchedAt = now,
                 ),
             )
+            record(DataOrigin.NETWORK)
             entries
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!forceRefresh && cachedEntries != null && canFallbackToStale(e)) {
+                record(DataOrigin.STALE_CACHE)
                 cachedEntries
             } else {
                 if (!forceRefresh) {
-                    offline.listDirectory(favoriteId, refName, path)?.let { return@withContext it }
+                    offline.listDirectory(favoriteId, refName, path)?.let {
+                        record(DataOrigin.SNAPSHOT)
+                        return@withContext it
+                    }
                 }
                 throw e
             }

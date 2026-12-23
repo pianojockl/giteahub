@@ -7,6 +7,9 @@ read on any branch or tag.
 
 Built with Kotlin and Jetpack Compose, in the Catppuccin colour palette.
 
+Planned work (UI improvements, new features, technical debt) is tracked in
+[ROADMAP.md](ROADMAP.md).
+
 ## Features (0.7.0)
 
 - [x] Local favorites from GitHub and self-hosted Gitea/Forgejo, added by URL

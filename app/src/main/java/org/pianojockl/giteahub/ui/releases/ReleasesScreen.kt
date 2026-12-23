@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +36,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +67,10 @@ import org.pianojockl.giteahub.ui.relativeTime
 data class ReleasesUiState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
+    val loadingMore: Boolean = false,
     val releases: List<ReleaseInfo> = emptyList(),
+    val page: Int = 1,
+    val hasMore: Boolean = false,
     val error: String? = null,
 )
 
@@ -74,6 +82,30 @@ class ReleasesViewModel(private val repositories: RepositoryStore, private val f
         if (_state.value.loading || _state.value.refreshing) return
         load(refreshing = _state.value.releases.isNotEmpty())
     }
+    fun loadMore() {
+        val current = _state.value
+        if (current.loading || current.refreshing || current.loadingMore || !current.hasMore) return
+        val nextPage = current.page + 1
+        _state.value = current.copy(loadingMore = true)
+        viewModelScope.launch {
+            runCatching { repositories.listReleases(favoriteId, nextPage) }
+                .onSuccess { more ->
+                    val previous = _state.value
+                    _state.value = previous.copy(
+                        loadingMore = false,
+                        releases = previous.releases + more,
+                        page = nextPage,
+                        hasMore = more.size >= PAGE_SIZE,
+                    )
+                }
+                .onFailure { _state.value = _state.value.copy(loadingMore = false, error = friendlyMessage(it)) }
+        }
+    }
+
+    private companion object {
+        const val PAGE_SIZE = 30
+    }
+
     fun load(refreshing: Boolean = false) {
         if (refreshing) {
             _state.value = _state.value.copy(refreshing = true, error = null)
@@ -82,7 +114,14 @@ class ReleasesViewModel(private val repositories: RepositoryStore, private val f
         }
         viewModelScope.launch {
             runCatching { repositories.listReleases(favoriteId) }
-                .onSuccess { _state.value = ReleasesUiState(loading = false, releases = it) }
+                .onSuccess {
+                    _state.value = ReleasesUiState(
+                        loading = false,
+                        releases = it,
+                        page = 1,
+                        hasMore = it.size >= PAGE_SIZE,
+                    )
+                }
                 .onFailure {
                     _state.value = _state.value.copy(loading = false, refreshing = false, error = friendlyMessage(it))
                 }
@@ -94,6 +133,17 @@ class ReleasesViewModel(private val repositories: RepositoryStore, private val f
 fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val listState = rememberLazyListState()
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 3
+        }
+    }
+    LaunchedEffect(shouldLoadMore, state.releases.size, state.hasMore) {
+        if (shouldLoadMore && state.hasMore && !state.loadingMore && !state.loading && !state.refreshing) viewModel.loadMore()
+    }
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -124,6 +174,7 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
                 modifier = Modifier.padding(padding),
             )
             else -> LazyColumn(
+                state = listState,
                 modifier = Modifier.padding(padding).fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -186,13 +237,21 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
                         }
                     }
                 }
-                if (state.releases.size >= 30) {
-                    item(key = "truncated") {
-                        Text(
-                            "Showing the first ${state.releases.size} releases — more may exist. Open the forge for the complete list.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                if (state.hasMore || state.loadingMore) {
+                    item(key = "load-more") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (state.loadingMore) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Loading more releases…", style = MaterialTheme.typography.labelSmall)
+                            } else {
+                                TextButton(onClick = viewModel::loadMore) { Text("Load more releases") }
+                            }
+                        }
                     }
                 }
             }

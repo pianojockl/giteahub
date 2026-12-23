@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -39,6 +41,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,7 +78,10 @@ import org.pianojockl.giteahub.ui.relativeTime
 data class IssueListState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
+    val loadingMore: Boolean = false,
     val issues: List<IssueSummary> = emptyList(),
+    val page: Int = 1,
+    val hasMore: Boolean = false,
     val error: String? = null,
     val canWrite: Boolean = false,
     val creating: Boolean = false,
@@ -130,6 +137,8 @@ class IssuesViewModel(private val repositories: RepositoryStore, private val fav
                     _state.value = IssueListState(
                         loading = false,
                         issues = it,
+                        page = 1,
+                        hasMore = it.size >= PAGE_SIZE,
                         canWrite = previous.canWrite,
                         notice = previous.notice,
                         noticeIsError = previous.noticeIsError,
@@ -137,6 +146,28 @@ class IssuesViewModel(private val repositories: RepositoryStore, private val fav
                 }
                 .onFailure {
                     _state.value = _state.value.copy(loading = false, refreshing = false, error = friendlyMessage(it))
+                }
+        }
+    }
+
+    fun loadMore() {
+        val currentState = _state.value
+        if (currentState.loading || currentState.refreshing || currentState.loadingMore || !currentState.hasMore) return
+        val nextPage = currentState.page + 1
+        _state.value = currentState.copy(loadingMore = true)
+        viewModelScope.launch {
+            runCatching { repositories.listIssues(favoriteId, current, nextPage) }
+                .onSuccess { more ->
+                    val previous = _state.value
+                    _state.value = previous.copy(
+                        loadingMore = false,
+                        issues = previous.issues + more,
+                        page = nextPage,
+                        hasMore = more.size >= PAGE_SIZE,
+                    )
+                }
+                .onFailure {
+                    _state.value = _state.value.copy(loadingMore = false, notice = friendlyMessage(it), noticeIsError = true)
                 }
         }
     }
@@ -166,6 +197,10 @@ class IssuesViewModel(private val repositories: RepositoryStore, private val fav
 
     fun dismissNotice() {
         _state.value = _state.value.copy(notice = null)
+    }
+
+    private companion object {
+        const val PAGE_SIZE = 30
     }
 }
 
@@ -271,6 +306,17 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
     val state by viewModel.state.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf("open") }
     var showCreate by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 3
+        }
+    }
+    LaunchedEffect(shouldLoadMore, state.issues.size, state.hasMore) {
+        if (shouldLoadMore && state.hasMore && !state.loadingMore && !state.loading && !state.refreshing) viewModel.loadMore()
+    }
 
     if (showCreate) {
         CreateIssueDialog(
@@ -340,6 +386,7 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
                     }
                     state.issues.isEmpty() -> EmptyState(title = "No $filter issues", body = "No issues were returned for this repository.")
                     else -> LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -369,14 +416,21 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
                                 }
                             }
                         }
-                        if (state.issues.size >= 30) {
-                            item(key = "truncated") {
-                                Text(
-                                    "Showing the first ${state.issues.size} issues — more may exist. Open the forge for the complete list.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-                                )
+                        if (state.hasMore || state.loadingMore) {
+                            item(key = "load-more") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (state.loadingMore) {
+                                        CircularProgressIndicator(Modifier.height(18.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Loading more issues…", style = MaterialTheme.typography.labelSmall)
+                                    } else {
+                                        TextButton(onClick = viewModel::loadMore) { Text("Load more issues") }
+                                    }
+                                }
                             }
                         }
                     }

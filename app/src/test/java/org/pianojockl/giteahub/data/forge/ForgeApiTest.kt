@@ -471,7 +471,7 @@ class ForgeApiTest {
             val diffRequest = server.takeRequest()
             assertEquals("/repos/owner/repo/pulls/3", diffRequest.path)
             assertEquals("application/vnd.github.diff", diffRequest.getHeader("Accept"))
-            assertEquals("/repos/owner/repo/releases?per_page=30", server.takeRequest().path)
+            assertEquals("/repos/owner/repo/releases?per_page=30&page=1", server.takeRequest().path)
             assertEquals("/repos/owner/repo/commits/abc/status", server.takeRequest().path)
             assertEquals("/repos/owner/repo", server.takeRequest().path)
             assertEquals("/repos/owner/repo/commits/missing/status", server.takeRequest().path)

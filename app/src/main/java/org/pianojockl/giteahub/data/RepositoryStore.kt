@@ -1341,8 +1341,8 @@ class RepositoryStore(
     suspend fun getSocialList(favoriteId: Long, kind: SocialKind): List<SocialEntry> =
         withContext(Dispatchers.IO) { apiForFavorite(favoriteId).getSocialList(favoriteDao.getById(favoriteId)!!.toRef(), kind) }
 
-    suspend fun listReleases(favoriteId: Long): List<ReleaseInfo> =
-        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listReleases(favoriteDao.getById(favoriteId)!!.toRef()) }
+    suspend fun listReleases(favoriteId: Long, page: Int = 1): List<ReleaseInfo> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listReleases(favoriteDao.getById(favoriteId)!!.toRef(), page) }
 
     suspend fun updateRepositoryAndTopics(
         favoriteId: Long, name: String, description: String, private: Boolean,
@@ -1416,17 +1416,17 @@ class RepositoryStore(
             }
         }
 
-    suspend fun listIssues(favoriteId: Long, state: String): List<IssueSummary> =
-        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listIssues(favoriteDao.getById(favoriteId)!!.toRef(), state) }
+    suspend fun listIssues(favoriteId: Long, state: String, page: Int = 1): List<IssueSummary> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listIssues(favoriteDao.getById(favoriteId)!!.toRef(), state, page) }
 
     suspend fun getIssue(favoriteId: Long, number: Long): IssueDetail =
         withContext(Dispatchers.IO) { apiForFavorite(favoriteId).getIssue(favoriteDao.getById(favoriteId)!!.toRef(), number) }
 
-    suspend fun listIssueComments(favoriteId: Long, number: Long): List<IssueComment> =
-        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listIssueComments(favoriteDao.getById(favoriteId)!!.toRef(), number) }
+    suspend fun listIssueComments(favoriteId: Long, number: Long, page: Int = 1): List<IssueComment> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listIssueComments(favoriteDao.getById(favoriteId)!!.toRef(), number, page) }
 
-    suspend fun listPullRequests(favoriteId: Long, state: String): List<PullRequestSummary> =
-        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listPullRequests(favoriteDao.getById(favoriteId)!!.toRef(), state) }
+    suspend fun listPullRequests(favoriteId: Long, state: String, page: Int = 1): List<PullRequestSummary> =
+        withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listPullRequests(favoriteDao.getById(favoriteId)!!.toRef(), state, page) }
 
     suspend fun getPullRequest(favoriteId: Long, number: Long): PullRequestDetail =
         withContext(Dispatchers.IO) {

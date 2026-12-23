@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -39,6 +42,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -66,6 +72,7 @@ import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.CommitFile
 import org.pianojockl.giteahub.data.model.CommitInfo
+import org.pianojockl.giteahub.data.model.CommitStatus
 import org.pianojockl.giteahub.data.model.IssueComment
 import org.pianojockl.giteahub.data.model.PullRequestDetail
 import org.pianojockl.giteahub.data.model.PullRequestSummary
@@ -76,13 +83,17 @@ import org.pianojockl.giteahub.ui.components.InfoBanner
 import org.pianojockl.giteahub.ui.components.LinkMenuButton
 import org.pianojockl.giteahub.ui.components.LinkMenuCopyItem
 import org.pianojockl.giteahub.ui.components.LoadingBox
+import org.pianojockl.giteahub.ui.components.openInBrowser
 import org.pianojockl.giteahub.ui.markdown.MarkdownBody
 import org.pianojockl.giteahub.ui.relativeTime
 
 data class PullRequestListState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
+    val loadingMore: Boolean = false,
     val pulls: List<PullRequestSummary> = emptyList(),
+    val page: Int = 1,
+    val hasMore: Boolean = false,
     val error: String? = null,
 )
 
@@ -92,6 +103,7 @@ data class PullRequestDetailState(
     val commits: List<CommitInfo> = emptyList(),
     val files: List<CommitFile> = emptyList(),
     val comments: List<IssueComment> = emptyList(),
+    val status: CommitStatus? = null,
     val error: String? = null,
     val canWrite: Boolean = false,
     val submitting: Boolean = false,
@@ -119,6 +131,31 @@ class PullRequestsViewModel(private val repositories: RepositoryStore, private v
         load(current, refreshing = _state.value.pulls.isNotEmpty())
     }
 
+    fun loadMore() {
+        val currentState = _state.value
+        if (currentState.loading || currentState.refreshing || currentState.loadingMore || !currentState.hasMore) return
+        val nextPage = currentState.page + 1
+        val filter = current
+        _state.value = currentState.copy(loadingMore = true)
+        viewModelScope.launch {
+            runCatching { repositories.listPullRequests(favoriteId, filter, nextPage) }
+                .onSuccess { more ->
+                    val previous = _state.value
+                    _state.value = previous.copy(
+                        loadingMore = false,
+                        pulls = previous.pulls + more,
+                        page = nextPage,
+                        hasMore = more.size >= PAGE_SIZE,
+                    )
+                }
+                .onFailure { _state.value = _state.value.copy(loadingMore = false, error = friendlyMessage(it)) }
+        }
+    }
+
+    private companion object {
+        const val PAGE_SIZE = 30
+    }
+
     private fun load(filter: String, refreshing: Boolean = false) {
         if (refreshing) {
             _state.value = _state.value.copy(refreshing = true, error = null)
@@ -127,7 +164,14 @@ class PullRequestsViewModel(private val repositories: RepositoryStore, private v
         }
         viewModelScope.launch {
             runCatching { repositories.listPullRequests(favoriteId, filter) }
-                .onSuccess { _state.value = PullRequestListState(loading = false, pulls = it) }
+                .onSuccess {
+                    _state.value = PullRequestListState(
+                        loading = false,
+                        pulls = it,
+                        page = 1,
+                        hasMore = it.size >= PAGE_SIZE,
+                    )
+                }
                 .onFailure {
                     _state.value = _state.value.copy(loading = false, refreshing = false, error = friendlyMessage(it))
                 }
@@ -158,6 +202,7 @@ class PullRequestDetailViewModel(
             commits = if (keepNotice) previous.commits else emptyList(),
             files = if (keepNotice) previous.files else emptyList(),
             comments = if (keepNotice) previous.comments else emptyList(),
+            status = if (keepNotice) previous.status else null,
             canWrite = previous.canWrite,
             notice = if (keepNotice) previous.notice else null,
             noticeIsError = if (keepNotice) previous.noticeIsError else false,
@@ -168,8 +213,12 @@ class PullRequestDetailViewModel(
                 val commits = runCatching { repositories.listPullRequestCommits(favoriteId, number) }.getOrDefault(emptyList())
                 val files = runCatching { repositories.getPullRequestDiff(favoriteId, number) }.getOrDefault(emptyList())
                 val comments = runCatching { repositories.listIssueComments(favoriteId, number) }.getOrDefault(emptyList())
-                detail to Triple(commits, files, comments)
-            }.onSuccess { (detail, extras) ->
+                val status = runCatching {
+                    detail.headSha.takeIf { it.isNotBlank() }?.let { repositories.getCommitStatus(favoriteId, it) }
+                }.getOrNull()
+                detail to Triple(commits, files, comments) to status
+            }.onSuccess { (bundle, status) ->
+                val (detail, extras) = bundle
                 val (commits, files, comments) = extras
                 val current = _state.value
                 _state.value = PullRequestDetailState(
@@ -178,6 +227,7 @@ class PullRequestDetailViewModel(
                     commits = commits,
                     files = files,
                     comments = comments,
+                    status = status,
                     canWrite = current.canWrite,
                     notice = current.notice,
                     noticeIsError = current.noticeIsError,
@@ -266,6 +316,17 @@ class PullRequestDetailViewModel(
 fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf("open") }
+    val listState = rememberLazyListState()
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 3
+        }
+    }
+    LaunchedEffect(shouldLoadMore, state.pulls.size, state.hasMore) {
+        if (shouldLoadMore && state.hasMore && !state.loadingMore && !state.loading && !state.refreshing) viewModel.loadMore()
+    }
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -303,6 +364,7 @@ fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> U
                     }
                     state.pulls.isEmpty() -> EmptyState(title = "No $filter pull requests", body = "No pull requests were returned for this repository.")
                     else -> LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -336,14 +398,21 @@ fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> U
                                 }
                             }
                         }
-                        if (state.pulls.size >= 30) {
-                            item(key = "truncated") {
-                                Text(
-                                    "Showing the first ${state.pulls.size} pull requests — more may exist. Open the forge for the complete list.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-                                )
+                        if (state.hasMore || state.loadingMore) {
+                            item(key = "load-more") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (state.loadingMore) {
+                                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.size(8.dp))
+                                        Text("Loading more pull requests…", style = MaterialTheme.typography.labelSmall)
+                                    } else {
+                                        TextButton(onClick = viewModel::loadMore) { Text("Load more pull requests") }
+                                    }
+                                }
                             }
                         }
                     }
@@ -364,6 +433,7 @@ fun PullRequestDetailScreen(
     val detail = state.detail
     var comment by remember(detail?.summary?.number) { mutableStateOf("") }
     var showMerge by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val added = if (dark) Color(0xFFA6E3A1) else Color(0xFF40A02B)
     val removed = if (dark) Color(0xFFF38BA8) else Color(0xFFD20F39)
@@ -455,6 +525,28 @@ fun PullRequestDetailScreen(
                             if (detail.body.isNotBlank()) {
                                 Spacer(Modifier.height(8.dp))
                                 MarkdownBody(detail.body, modifier = Modifier.fillMaxWidth())
+                            }
+                            state.status?.let { status ->
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "Checks: ${status.state}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when (status.state.lowercase()) {
+                                        "success" -> added
+                                        "failure", "error" -> removed
+                                        else -> MaterialTheme.colorScheme.primary
+                                    },
+                                )
+                                status.statuses.take(6).forEach { item ->
+                                    val url = item.targetUrl
+                                    Text(
+                                        "· ${item.context}: ${item.state}" + if (item.description.isNotBlank()) " — ${item.description}" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (url != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = if (url != null) Modifier.clickable { openInBrowser(context, url) } else Modifier,
+                                    )
+                                }
                             }
                             if (state.canWrite) {
                                 Spacer(Modifier.height(10.dp))

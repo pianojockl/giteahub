@@ -525,20 +525,20 @@ internal class GitHubApi(
         throw ForgeException(null, "Unadopted repositories are only available for Gitea/Forgejo admin accounts.")
     }
 
-    override suspend fun listIssues(ref: RepoRef, state: String): List<IssueSummary> =
-        (http.getJson("${repoUrl(ref)}/issues?state=${enc(state)}&per_page=30") as? JsonArray).orEmpty()
+    override suspend fun listIssues(ref: RepoRef, state: String, page: Int): List<IssueSummary> =
+        (http.getJson("${repoUrl(ref)}/issues?state=${enc(state)}&per_page=30&page=$page") as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonObject)?.let { o -> parseIssueSummary(o) } }
             .filter { !it.isPullRequest }
 
     override suspend fun getIssue(ref: RepoRef, number: Long): IssueDetail =
         parseIssueDetail(http.getJson("${repoUrl(ref)}/issues/$number").asObjectOrNull() ?: throw ForgeException(null, "Unexpected issue response from GitHub."))
 
-    override suspend fun listIssueComments(ref: RepoRef, number: Long): List<IssueComment> =
-        (http.getJson("${repoUrl(ref)}/issues/$number/comments?per_page=50") as? JsonArray).orEmpty()
+    override suspend fun listIssueComments(ref: RepoRef, number: Long, page: Int): List<IssueComment> =
+        (http.getJson("${repoUrl(ref)}/issues/$number/comments?per_page=50&page=$page") as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonObject)?.let { o -> parseIssueComment(o) } }
 
-    override suspend fun listPullRequests(ref: RepoRef, state: String): List<PullRequestSummary> =
-        (http.getJson("${repoUrl(ref)}/pulls?state=${enc(state)}&per_page=30") as? JsonArray).orEmpty()
+    override suspend fun listPullRequests(ref: RepoRef, state: String, page: Int): List<PullRequestSummary> =
+        (http.getJson("${repoUrl(ref)}/pulls?state=${enc(state)}&per_page=30&page=$page") as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonObject)?.let { o -> parsePullRequestSummary(o) } }
 
     override suspend fun getPullRequest(ref: RepoRef, number: Long): PullRequestDetail =
@@ -550,8 +550,8 @@ internal class GitHubApi(
     override suspend fun listPullRequestCommits(ref: RepoRef, number: Long): List<CommitInfo> =
         (http.getJson("${repoUrl(ref)}/pulls/$number/commits?per_page=30") as? JsonArray).orEmpty().mapNotNull { parseCommitElement(it) }
 
-    override suspend fun listReleases(ref: RepoRef): List<ReleaseInfo> {
-        val array = http.getJson("${repoUrl(ref)}/releases?per_page=30") as? JsonArray ?: return emptyList()
+    override suspend fun listReleases(ref: RepoRef, page: Int): List<ReleaseInfo> {
+        val array = http.getJson("${repoUrl(ref)}/releases?per_page=30&page=$page") as? JsonArray ?: return emptyList()
         return array.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val tag = obj.str("tag_name") ?: return@mapNotNull null

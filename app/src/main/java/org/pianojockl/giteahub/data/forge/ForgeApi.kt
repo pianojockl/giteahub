@@ -158,14 +158,14 @@ interface ForgeApi {
     suspend fun listUnadoptedRepos(): List<String>
     suspend fun adoptRepository(owner: String, repoName: String)
     // Issues, pull requests, releases and commit status
-    suspend fun listIssues(ref: RepoRef, state: String): List<IssueSummary>
+    suspend fun listIssues(ref: RepoRef, state: String, page: Int = 1): List<IssueSummary>
     suspend fun getIssue(ref: RepoRef, number: Long): IssueDetail
-    suspend fun listIssueComments(ref: RepoRef, number: Long): List<IssueComment>
-    suspend fun listPullRequests(ref: RepoRef, state: String): List<PullRequestSummary>
+    suspend fun listIssueComments(ref: RepoRef, number: Long, page: Int = 1): List<IssueComment>
+    suspend fun listPullRequests(ref: RepoRef, state: String, page: Int = 1): List<PullRequestSummary>
     suspend fun getPullRequest(ref: RepoRef, number: Long): PullRequestDetail
     suspend fun getPullRequestDiff(ref: RepoRef, number: Long): List<CommitFile>
     suspend fun listPullRequestCommits(ref: RepoRef, number: Long): List<CommitInfo>
-    suspend fun listReleases(ref: RepoRef): List<ReleaseInfo>
+    suspend fun listReleases(ref: RepoRef, page: Int = 1): List<ReleaseInfo>
     suspend fun getCommitStatus(ref: RepoRef, sha: String): CommitStatus?
 
     // Issue and pull request writes (require the opt-in write token)

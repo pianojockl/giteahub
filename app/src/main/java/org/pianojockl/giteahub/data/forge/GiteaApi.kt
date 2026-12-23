@@ -498,19 +498,19 @@ internal class GiteaApi(
         http.postJson("$api/admin/unadopted", body)
     }
 
-    override suspend fun listIssues(ref: RepoRef, state: String): List<IssueSummary> =
-        (http.getJson("${repoUrl(ref)}/issues?state=${enc(state)}&type=issues&limit=30") as? JsonArray).orEmpty()
+    override suspend fun listIssues(ref: RepoRef, state: String, page: Int): List<IssueSummary> =
+        (http.getJson("${repoUrl(ref)}/issues?state=${enc(state)}&type=issues&limit=30&page=$page") as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonObject)?.let { o -> parseIssueSummary(o) } }
 
     override suspend fun getIssue(ref: RepoRef, number: Long): IssueDetail =
         parseIssueDetail(http.getJson("${repoUrl(ref)}/issues/$number").asObjectOrNull() ?: throw ForgeException(null, "Unexpected issue response from the Gitea server."))
 
-    override suspend fun listIssueComments(ref: RepoRef, number: Long): List<IssueComment> =
-        (http.getJson("${repoUrl(ref)}/issues/$number/comments?limit=50") as? JsonArray).orEmpty()
+    override suspend fun listIssueComments(ref: RepoRef, number: Long, page: Int): List<IssueComment> =
+        (http.getJson("${repoUrl(ref)}/issues/$number/comments?limit=50&page=$page") as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonObject)?.let { o -> parseIssueComment(o) } }
 
-    override suspend fun listPullRequests(ref: RepoRef, state: String): List<PullRequestSummary> =
-        (http.getJson("${repoUrl(ref)}/pulls?state=${enc(state)}&limit=30&sort=recentupdate") as? JsonArray).orEmpty()
+    override suspend fun listPullRequests(ref: RepoRef, state: String, page: Int): List<PullRequestSummary> =
+        (http.getJson("${repoUrl(ref)}/pulls?state=${enc(state)}&limit=30&page=$page&sort=recentupdate") as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonObject)?.let { o -> parsePullRequestSummary(o) } }
 
     override suspend fun getPullRequest(ref: RepoRef, number: Long): PullRequestDetail {
@@ -526,8 +526,8 @@ internal class GiteaApi(
             (http.getJson("${repoUrl(ref)}/pulls/$number/commits?limit=30") as? JsonArray).orEmpty().mapNotNull { parseCommitElement(it) }
         }.getOrDefault(emptyList())
 
-    override suspend fun listReleases(ref: RepoRef): List<ReleaseInfo> {
-        val array = http.getJson("${repoUrl(ref)}/releases?limit=30&page=1") as? JsonArray ?: return emptyList()
+    override suspend fun listReleases(ref: RepoRef, page: Int): List<ReleaseInfo> {
+        val array = http.getJson("${repoUrl(ref)}/releases?limit=30&page=$page") as? JsonArray ?: return emptyList()
         return array.mapIndexedNotNull { index, element ->
             val obj = element as? JsonObject ?: return@mapIndexedNotNull null
             val tag = obj.str("tag_name") ?: return@mapIndexedNotNull null

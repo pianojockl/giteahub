@@ -20,6 +20,11 @@ import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoListSource
 import org.pianojockl.giteahub.data.model.UserSummary
 
+data class RepoActionState(
+    val starred: Boolean? = null,
+    val watching: Boolean? = null,
+)
+
 enum class ExploreTab(val label: String) {
     REPOS("Repositories"),
     ISSUES("Issues"),
@@ -58,6 +63,9 @@ class BrowseViewModel(
     val message: StateFlow<String?> = _message.asStateFlow()
     private val _exploreSearched = MutableStateFlow(false)
     val exploreSearched: StateFlow<Boolean> = _exploreSearched.asStateFlow()
+    private val _actionStates = MutableStateFlow<Map<String, RepoActionState>>(emptyMap())
+    val actionStates: StateFlow<Map<String, RepoActionState>> = _actionStates.asStateFlow()
+    private val probedStates = mutableSetOf<String>()
 
     private var lastAccountId: Long? = null
     private var lastSource: RepoListSource? = null
@@ -103,6 +111,29 @@ class BrowseViewModel(
         }
     }
 
+    fun loadState(accountId: Long, repo: RepoCandidate) {
+        val key = "$accountId|${repo.owner}/${repo.repo}"
+        if (!probedStates.add(key)) return
+        viewModelScope.launch {
+            val starred = repositories.isStarred(accountId, repo.owner, repo.repo)
+            val watching = repositories.isWatching(accountId, repo.owner, repo.repo)
+            val previous = _actionStates.value[key] ?: RepoActionState()
+            _actionStates.value = _actionStates.value + (key to RepoActionState(
+                starred = starred ?: previous.starred,
+                watching = watching ?: previous.watching,
+            ))
+        }
+    }
+
+    private fun updateActionState(accountId: Long, repo: RepoCandidate, starred: Boolean? = null, watching: Boolean? = null) {
+        val key = "$accountId|${repo.owner}/${repo.repo}"
+        val previous = _actionStates.value[key] ?: RepoActionState()
+        _actionStates.value = _actionStates.value + (key to RepoActionState(
+            starred = starred ?: previous.starred,
+            watching = watching ?: previous.watching,
+        ))
+    }
+
     fun addFavorite(repo: RepoCandidate, accountId: Long?) {
         viewModelScope.launch {
             repositories.addFavoriteFromRepo(repo, accountId)
@@ -114,7 +145,10 @@ class BrowseViewModel(
     fun star(accountId: Long, repo: RepoCandidate, starred: Boolean) {
         action("Star" ) {
             repositories.setStar(accountId, repo.owner, repo.repo, starred)
-                .onSuccess { _message.value = if (starred) "Starred ${repo.owner}/${repo.repo}." else "Unstarred ${repo.owner}/${repo.repo}." }
+                .onSuccess {
+                    updateActionState(accountId, repo, starred = starred)
+                    _message.value = if (starred) "Starred ${repo.owner}/${repo.repo}." else "Unstarred ${repo.owner}/${repo.repo}."
+                }
                 .onFailure { _message.value = friendlyMessage(it) }
         }
     }
@@ -122,7 +156,10 @@ class BrowseViewModel(
     fun watch(accountId: Long, repo: RepoCandidate, watching: Boolean) {
         action("Watch") {
             repositories.setWatch(accountId, repo.owner, repo.repo, watching)
-                .onSuccess { _message.value = if (watching) "Watching ${repo.owner}/${repo.repo}." else "Stopped watching ${repo.owner}/${repo.repo}." }
+                .onSuccess {
+                    updateActionState(accountId, repo, watching = watching)
+                    _message.value = if (watching) "Watching ${repo.owner}/${repo.repo}." else "Stopped watching ${repo.owner}/${repo.repo}."
+                }
                 .onFailure { _message.value = friendlyMessage(it) }
         }
     }

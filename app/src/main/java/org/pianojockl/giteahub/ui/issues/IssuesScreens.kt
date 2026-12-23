@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -93,6 +94,9 @@ data class IssueDetailState(
     val loading: Boolean = true,
     val detail: IssueDetail? = null,
     val comments: List<IssueComment> = emptyList(),
+    val commentsPage: Int = 1,
+    val commentsHasMore: Boolean = false,
+    val commentsLoadingMore: Boolean = false,
     val error: String? = null,
     val canWrite: Boolean = false,
     val submitting: Boolean = false,
@@ -225,6 +229,8 @@ class IssueDetailViewModel(
             loading = true,
             detail = if (keepNotice) previous.detail else null,
             comments = if (keepNotice) previous.comments else emptyList(),
+            commentsPage = if (keepNotice) previous.commentsPage else 1,
+            commentsHasMore = if (keepNotice) previous.commentsHasMore else false,
             canWrite = previous.canWrite,
             notice = if (keepNotice) previous.notice else null,
             noticeIsError = if (keepNotice) previous.noticeIsError else false,
@@ -232,7 +238,7 @@ class IssueDetailViewModel(
         viewModelScope.launch {
             runCatching {
                 val detail = repositories.getIssue(favoriteId, number)
-                val comments = runCatching { repositories.listIssueComments(favoriteId, number) }.getOrDefault(emptyList())
+                val comments = runCatching { repositories.listIssueComments(favoriteId, number, 1) }.getOrDefault(emptyList())
                 detail to comments
             }.onSuccess { (detail, comments) ->
                 val current = _state.value
@@ -240,6 +246,8 @@ class IssueDetailViewModel(
                     loading = false,
                     detail = detail,
                     comments = comments,
+                    commentsPage = 1,
+                    commentsHasMore = comments.size >= COMMENT_PAGE_SIZE,
                     canWrite = current.canWrite,
                     notice = current.notice,
                     noticeIsError = current.noticeIsError,
@@ -247,6 +255,32 @@ class IssueDetailViewModel(
             }.onFailure {
                 _state.value = _state.value.copy(loading = false, error = friendlyMessage(it))
             }
+        }
+    }
+
+    fun loadMoreComments() {
+        val current = _state.value
+        if (current.loading || current.commentsLoadingMore || !current.commentsHasMore) return
+        val nextPage = current.commentsPage + 1
+        _state.value = current.copy(commentsLoadingMore = true)
+        viewModelScope.launch {
+            runCatching { repositories.listIssueComments(favoriteId, number, nextPage) }
+                .onSuccess { more ->
+                    val previous = _state.value
+                    _state.value = previous.copy(
+                        commentsLoadingMore = false,
+                        comments = previous.comments + more,
+                        commentsPage = nextPage,
+                        commentsHasMore = more.size >= COMMENT_PAGE_SIZE,
+                    )
+                }
+                .onFailure {
+                    _state.value = _state.value.copy(
+                        commentsLoadingMore = false,
+                        notice = friendlyMessage(it),
+                        noticeIsError = true,
+                    )
+                }
         }
     }
 
@@ -298,6 +332,10 @@ class IssueDetailViewModel(
 
     fun dismissNotice() {
         _state.value = _state.value.copy(notice = null)
+    }
+
+    private companion object {
+        const val COMMENT_PAGE_SIZE = 50
     }
 }
 
@@ -380,7 +418,7 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
             ) {
                 when {
                     state.loading -> LoadingBox(label = "Loading issues…")
-                    state.error != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.error != null && state.issues.isEmpty() -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.error?.let { ErrorBanner(it) }
                         TextButton(onClick = viewModel::retry) { Text("Try again") }
                     }
@@ -391,6 +429,9 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        state.error?.let { err ->
+                            item(key = "refresh-error") { ErrorBanner(err) }
+                        }
                         items(state.issues, key = { it.number }) { issue ->
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -424,7 +465,7 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     if (state.loadingMore) {
-                                        CircularProgressIndicator(Modifier.height(18.dp), strokeWidth = 2.dp)
+                                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                                         Spacer(Modifier.width(8.dp))
                                         Text("Loading more issues…", style = MaterialTheme.typography.labelSmall)
                                     } else {
@@ -552,6 +593,23 @@ fun IssueDetailScreen(viewModel: IssueDetailViewModel, onBack: () -> Unit, modif
                             }
                             Spacer(Modifier.height(6.dp))
                             MarkdownBody(commentItem.body, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+                if (state.commentsHasMore || state.commentsLoadingMore) {
+                    item(key = "more-comments") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (state.commentsLoadingMore) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Loading more comments…", style = MaterialTheme.typography.labelSmall)
+                            } else {
+                                TextButton(onClick = viewModel::loadMoreComments) { Text("Load more comments") }
+                            }
                         }
                     }
                 }

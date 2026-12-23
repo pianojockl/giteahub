@@ -443,6 +443,20 @@ internal class GiteaApi(
     override suspend fun listWatchedRepos(): List<RepoCandidate> =
         candidatePages("$api/user/subscriptions?limit=${ForgeLimits.REPO_PAGE_SIZE}")
 
+    override suspend fun isStarred(ref: RepoRef): Boolean? =
+        when (http.getStatusCode("$api/user/starred/${enc(ref.owner)}/${enc(ref.repo)}")) {
+            200, 204 -> true
+            404 -> false
+            else -> null
+        }
+
+    override suspend fun isWatching(ref: RepoRef): Boolean? =
+        when (http.getStatusCode("${repoUrl(ref)}/subscription")) {
+            200 -> true
+            404 -> false
+            else -> null
+        }
+
     override suspend fun createRepository(owner: String?, name: String, description: String, private: Boolean): RepoCandidate {
         val body = buildJsonObject { put("name", name); put("description", description); put("private", private) }.toString()
         val url = if (owner.isNullOrBlank()) "$api/user/repos" else "$api/orgs/${enc(owner)}/repos"

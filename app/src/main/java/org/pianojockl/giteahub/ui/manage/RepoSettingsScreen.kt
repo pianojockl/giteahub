@@ -262,6 +262,7 @@ fun RepoSettingsScreen(
         } else if (details == null) {
             LoadingBox(Modifier.padding(padding), "Repository unavailable")
         } else {
+            val canEdit = details.canAdmin
             LazyColumn(
                 modifier = Modifier.padding(padding).fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -297,24 +298,27 @@ fun RepoSettingsScreen(
                 }
                 item(key = "messages") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!canEdit) {
+                            InfoBanner("You may not have admin rights on this repository. Settings are shown read-only.")
+                        }
                         state.error?.let { ErrorBanner(it) }
                         state.message?.let { InfoBanner(it) }
                     }
                 }
                 item(key = "edit") {
                     SectionCard("Edit properties & topics") {
-                        OutlinedTextField(value = state.name, onValueChange = { v -> viewModel.update { it.copy(name = v) } }, label = { Text("Name") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = state.description, onValueChange = { v -> viewModel.update { it.copy(description = v) } }, label = { Text("Description") }, maxLines = 3, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = state.defaultBranch, onValueChange = { v -> viewModel.update { it.copy(defaultBranch = v) } }, label = { Text("Default branch") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = state.topicsText, onValueChange = { v -> viewModel.update { it.copy(topicsText = v) } }, label = { Text("Topics (comma separated)") }, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = state.name, onValueChange = { v -> viewModel.update { it.copy(name = v) } }, label = { Text("Name") }, singleLine = true, enabled = !state.busy && canEdit, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = state.description, onValueChange = { v -> viewModel.update { it.copy(description = v) } }, label = { Text("Description") }, maxLines = 3, enabled = !state.busy && canEdit, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = state.defaultBranch, onValueChange = { v -> viewModel.update { it.copy(defaultBranch = v) } }, label = { Text("Default branch") }, singleLine = true, enabled = !state.busy && canEdit, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = state.topicsText, onValueChange = { v -> viewModel.update { it.copy(topicsText = v) } }, label = { Text("Topics (comma separated)") }, enabled = !state.busy && canEdit, modifier = Modifier.fillMaxWidth())
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = state.private, onClick = { viewModel.update { it.copy(private = !it.private) } }, enabled = !state.busy, label = { Text("Private") })
-                            FilterChip(selected = state.archived, onClick = { viewModel.update { it.copy(archived = !it.archived) } }, enabled = !state.busy, label = { Text("Archived") })
-                            FilterChip(selected = state.hasIssues, onClick = { viewModel.update { it.copy(hasIssues = !it.hasIssues) } }, enabled = !state.busy, label = { Text("Issues") })
-                            FilterChip(selected = state.hasWiki, onClick = { viewModel.update { it.copy(hasWiki = !it.hasWiki) } }, enabled = !state.busy, label = { Text("Wiki") })
-                            FilterChip(selected = state.hasPullRequests, onClick = { viewModel.update { it.copy(hasPullRequests = !it.hasPullRequests) } }, enabled = !state.busy, label = { Text("Pull requests") })
+                            FilterChip(selected = state.private, onClick = { viewModel.update { it.copy(private = !it.private) } }, enabled = !state.busy && canEdit, label = { Text("Private") })
+                            FilterChip(selected = state.archived, onClick = { viewModel.update { it.copy(archived = !it.archived) } }, enabled = !state.busy && canEdit, label = { Text("Archived") })
+                            FilterChip(selected = state.hasIssues, onClick = { viewModel.update { it.copy(hasIssues = !it.hasIssues) } }, enabled = !state.busy && canEdit, label = { Text("Issues") })
+                            FilterChip(selected = state.hasWiki, onClick = { viewModel.update { it.copy(hasWiki = !it.hasWiki) } }, enabled = !state.busy && canEdit, label = { Text("Wiki") })
+                            FilterChip(selected = state.hasPullRequests, onClick = { viewModel.update { it.copy(hasPullRequests = !it.hasPullRequests) } }, enabled = !state.busy && canEdit, label = { Text("Pull requests") })
                         }
-                        Button(onClick = viewModel::save, enabled = !state.busy) { Text(if (state.busy) "Saving…" else "Save changes") }
+                        Button(onClick = viewModel::save, enabled = !state.busy && canEdit) { Text(if (state.busy) "Saving…" else "Save changes") }
                     }
                 }
                 item(key = "collaborators") {
@@ -323,14 +327,14 @@ fun RepoSettingsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Avatar(user.avatarUrl, user.login, size = 26.dp)
                                 Text(user.login, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { viewModel.removeCollaborator(user.login) }, enabled = !state.busy) { Text("Remove") }
+                                TextButton(onClick = { viewModel.removeCollaborator(user.login) }, enabled = !state.busy && canEdit) { Text("Remove") }
                             }
                         }
                         if (state.collaborators.isEmpty()) Text("No collaborators returned (or you lack permission to list them).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(value = collaborator, onValueChange = { collaborator = it }, label = { Text("Add collaborator username") }, singleLine = true, enabled = !state.busy, modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = collaborator, onValueChange = { collaborator = it }, label = { Text("Add collaborator username") }, singleLine = true, enabled = !state.busy && canEdit, modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(8.dp))
-                            TextButton(onClick = { viewModel.addCollaborator(collaborator); collaborator = "" }, enabled = !state.busy && collaborator.isNotBlank()) { Text("Add (write)") }
+                            TextButton(onClick = { viewModel.addCollaborator(collaborator); collaborator = "" }, enabled = !state.busy && canEdit && collaborator.isNotBlank()) { Text("Add (write)") }
                         }
                     }
                 }
@@ -359,16 +363,16 @@ fun RepoSettingsScreen(
                 item(key = "transfer") {
                     SectionCard("Transfer ownership") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(value = transferOwner, onValueChange = { transferOwner = it }, label = { Text("New owner username or organization") }, singleLine = true, enabled = !state.busy, modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = transferOwner, onValueChange = { transferOwner = it }, label = { Text("New owner username or organization") }, singleLine = true, enabled = !state.busy && canEdit, modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(8.dp))
-                            TextButton(onClick = { confirmTransfer = true }, enabled = !state.busy && transferOwner.isNotBlank()) { Text("Transfer") }
+                            TextButton(onClick = { confirmTransfer = true }, enabled = !state.busy && canEdit && transferOwner.isNotBlank()) { Text("Transfer") }
                         }
                     }
                 }
                 item(key = "delete") {
                     SectionCard("Danger zone") {
                         Text("Deleting removes the repository on the forge. This cannot be undone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = { confirmDelete = true }, enabled = !state.busy) { Text("Delete repository…") }
+                        TextButton(onClick = { confirmDelete = true }, enabled = !state.busy && canEdit) { Text("Delete repository…") }
                     }
                 }
                 item(key = "space") { Spacer(Modifier.height(24.dp)) }

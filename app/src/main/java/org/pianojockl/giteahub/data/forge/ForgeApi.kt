@@ -148,6 +148,10 @@ interface ForgeApi {
     suspend fun removeCollaborator(ref: RepoRef, username: String)
     suspend fun getSocialList(ref: RepoRef, kind: SocialKind): List<SocialEntry>
     suspend fun listWatchedRepos(): List<RepoCandidate>
+    /** True if the authenticated account starred the repo, false if not, null if unknown. */
+    suspend fun isStarred(ref: RepoRef): Boolean?
+    /** True if the authenticated account watches the repo, false if not, null if unknown. */
+    suspend fun isWatching(ref: RepoRef): Boolean?
     suspend fun createRepository(owner: String?, name: String, description: String, private: Boolean): RepoCandidate
     suspend fun setStar(ref: RepoRef, starred: Boolean)
     suspend fun setWatch(ref: RepoRef, watching: Boolean)

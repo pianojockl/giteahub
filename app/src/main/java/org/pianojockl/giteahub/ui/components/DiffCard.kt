@@ -22,9 +22,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import org.pianojockl.giteahub.data.model.CommitFile
 
 private const val DIFF_CHUNK_LINES = 80
+private const val COLLAPSE_LINES = 160
 
 /**
  * Shared diff card for commit details and pull requests. The patch is split into
@@ -123,7 +129,11 @@ fun DiffFileCard(file: CommitFile, modifier: Modifier = Modifier) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             val patch = file.patch
             if (patch != null) {
-                val chunks = remember(patch) { patch.split('\n').chunked(DIFF_CHUNK_LINES) }
+                val allLines = remember(patch) { patch.split('\n') }
+                val collapsible = allLines.size > COLLAPSE_LINES
+                var expanded by rememberSaveable(file.filename, patch.hashCode()) { mutableStateOf(!collapsible) }
+                val visibleLines = if (expanded) allLines else allLines.take(COLLAPSE_LINES)
+                val chunks = remember(visibleLines) { visibleLines.chunked(DIFF_CHUNK_LINES) }
                 val horizontal = rememberScrollState()
                 Box(
                     modifier = Modifier
@@ -146,6 +156,17 @@ fun DiffFileCard(file: CommitFile, modifier: Modifier = Modifier) {
                                 )
                             }
                         }
+                    }
+                }
+                if (collapsible) {
+                    TextButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier.padding(start = 6.dp),
+                    ) {
+                        Text(
+                            if (expanded) "Show less" else "Show full diff (${allLines.size} lines)",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                     }
                 }
             } else {

@@ -104,6 +104,9 @@ data class PullRequestDetailState(
     val commits: List<CommitInfo> = emptyList(),
     val files: List<CommitFile> = emptyList(),
     val comments: List<IssueComment> = emptyList(),
+    val commentsPage: Int = 1,
+    val commentsHasMore: Boolean = false,
+    val commentsLoadingMore: Boolean = false,
     val status: CommitStatus? = null,
     val error: String? = null,
     val canWrite: Boolean = false,
@@ -203,6 +206,8 @@ class PullRequestDetailViewModel(
             commits = if (keepNotice) previous.commits else emptyList(),
             files = if (keepNotice) previous.files else emptyList(),
             comments = if (keepNotice) previous.comments else emptyList(),
+            commentsPage = if (keepNotice) previous.commentsPage else 1,
+            commentsHasMore = if (keepNotice) previous.commentsHasMore else false,
             status = if (keepNotice) previous.status else null,
             canWrite = previous.canWrite,
             notice = if (keepNotice) previous.notice else null,
@@ -213,7 +218,7 @@ class PullRequestDetailViewModel(
                 val detail = repositories.getPullRequest(favoriteId, number)
                 val commits = runCatching { repositories.listPullRequestCommits(favoriteId, number) }.getOrDefault(emptyList())
                 val files = runCatching { repositories.getPullRequestDiff(favoriteId, number) }.getOrDefault(emptyList())
-                val comments = runCatching { repositories.listIssueComments(favoriteId, number) }.getOrDefault(emptyList())
+                val comments = runCatching { repositories.listIssueComments(favoriteId, number, 1) }.getOrDefault(emptyList())
                 val status = runCatching {
                     detail.headSha.takeIf { it.isNotBlank() }?.let { repositories.getCommitStatus(favoriteId, it) }
                 }.getOrNull()
@@ -228,6 +233,8 @@ class PullRequestDetailViewModel(
                     commits = commits,
                     files = files,
                     comments = comments,
+                    commentsPage = 1,
+                    commentsHasMore = comments.size >= COMMENT_PAGE_SIZE,
                     status = status,
                     canWrite = current.canWrite,
                     notice = current.notice,
@@ -236,6 +243,32 @@ class PullRequestDetailViewModel(
             }.onFailure {
                 _state.value = _state.value.copy(loading = false, error = friendlyMessage(it))
             }
+        }
+    }
+
+    fun loadMoreComments() {
+        val current = _state.value
+        if (current.loading || current.commentsLoadingMore || !current.commentsHasMore) return
+        val nextPage = current.commentsPage + 1
+        _state.value = current.copy(commentsLoadingMore = true)
+        viewModelScope.launch {
+            runCatching { repositories.listIssueComments(favoriteId, number, nextPage) }
+                .onSuccess { more ->
+                    val previous = _state.value
+                    _state.value = previous.copy(
+                        commentsLoadingMore = false,
+                        comments = previous.comments + more,
+                        commentsPage = nextPage,
+                        commentsHasMore = more.size >= COMMENT_PAGE_SIZE,
+                    )
+                }
+                .onFailure {
+                    _state.value = _state.value.copy(
+                        commentsLoadingMore = false,
+                        notice = friendlyMessage(it),
+                        noticeIsError = true,
+                    )
+                }
         }
     }
 
@@ -311,6 +344,10 @@ class PullRequestDetailViewModel(
     fun dismissNotice() {
         _state.value = _state.value.copy(notice = null)
     }
+
+    private companion object {
+        const val COMMENT_PAGE_SIZE = 50
+    }
 }
 
 @Composable
@@ -359,7 +396,7 @@ fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> U
             ) {
                 when {
                     state.loading -> LoadingBox(label = "Loading pull requests…")
-                    state.error != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.error != null && state.pulls.isEmpty() -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.error?.let { ErrorBanner(it) }
                         TextButton(onClick = viewModel::retry) { Text("Try again") }
                     }
@@ -370,6 +407,9 @@ fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> U
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        state.error?.let { err ->
+                            item(key = "refresh-error") { ErrorBanner(err) }
+                        }
                         items(state.pulls, key = { it.number }) { pull ->
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -596,6 +636,23 @@ fun PullRequestDetailScreen(
                             }
                             Spacer(Modifier.height(6.dp))
                             MarkdownBody(commentItem.body, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+                if (state.commentsHasMore || state.commentsLoadingMore) {
+                    item(key = "more-comments") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (state.commentsLoadingMore) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.size(8.dp))
+                                Text("Loading more comments…", style = MaterialTheme.typography.labelSmall)
+                            } else {
+                                TextButton(onClick = viewModel::loadMoreComments) { Text("Load more comments") }
+                            }
                         }
                     }
                 }

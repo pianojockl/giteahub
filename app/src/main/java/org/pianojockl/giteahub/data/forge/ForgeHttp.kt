@@ -73,6 +73,12 @@ internal class ForgeHttp(
             }
         }
 
+    /** Returns the HTTP status code without mapping 4xx responses to exceptions (state probes). */
+    suspend fun getStatusCode(url: String): Int = withContext(Dispatchers.IO) {
+        val request = newRequestBuilder(url, "application/json").get().build()
+        executeRequest(request).use { it.code }
+    }
+
     suspend fun getJson(url: String, accept: String = "application/json"): JsonElement =
         forgeJson.parseToJsonElement(getText(url, accept))
 

@@ -1265,6 +1265,26 @@ class RepositoryStore(
             }
         }
 
+    suspend fun isStarred(accountId: Long, owner: String, repo: String): Boolean? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val entity = accountEntity(accountId)
+                apiForAccount(accountId).isStarred(
+                    RepoRef(ForgeKind.fromName(entity.kind), entity.serverUrl, owner, repo),
+                )
+            }.getOrNull()
+        }
+
+    suspend fun isWatching(accountId: Long, owner: String, repo: String): Boolean? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val entity = accountEntity(accountId)
+                apiForAccount(accountId).isWatching(
+                    RepoRef(ForgeKind.fromName(entity.kind), entity.serverUrl, owner, repo),
+                )
+            }.getOrNull()
+        }
+
     suspend fun forkRepository(accountId: Long, owner: String, repo: String): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {

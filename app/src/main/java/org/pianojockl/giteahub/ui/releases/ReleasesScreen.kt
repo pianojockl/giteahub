@@ -164,7 +164,7 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
         ) {
         when {
             state.loading -> LoadingBox(Modifier.padding(padding), "Loading releases…")
-            state.error != null -> Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            state.error != null && state.releases.isEmpty() -> Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 state.error?.let { ErrorBanner(it) }
                 TextButton(onClick = viewModel::load) { Text("Try again") }
             }
@@ -179,6 +179,9 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                state.error?.let { err ->
+                    item(key = "refresh-error") { ErrorBanner(err) }
+                }
                 items(state.releases, key = { it.id }) { release ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),

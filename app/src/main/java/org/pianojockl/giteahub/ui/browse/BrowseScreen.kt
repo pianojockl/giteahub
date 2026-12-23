@@ -95,6 +95,7 @@ fun BrowseScreen(
     val searched by viewModel.exploreSearched.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val visits by viewModel.visits.collectAsStateWithLifecycle()
+    val actionStates by viewModel.actionStates.collectAsStateWithLifecycle()
 
     var selectedAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
     var accountMode by rememberSaveable { mutableStateOf(initialAccountMode) }
@@ -290,7 +291,9 @@ fun BrowseScreen(
                             repo = repo,
                             source = null,
                             accountId = selectedAccountId,
+                            actionState = selectedAccountId?.let { actionStates["$it|${repo.owner}/${repo.repo}"] },
                             busy = loading,
+                            onProbeState = { selectedAccountId?.let { viewModel.loadState(it, repo) } },
                             onOpen = { openInBrowser(context, repo.htmlUrl) },
                             onFavorite = { viewModel.addFavorite(repo, selectedAccountId) },
                             onStar = { starred -> selectedAccountId?.let { viewModel.star(it, repo, starred) } },
@@ -437,7 +440,9 @@ fun BrowseScreen(
                                 repo = repo,
                                 source = selectedSource,
                                 accountId = account.id,
+                                actionState = actionStates["${account.id}|${repo.owner}/${repo.repo}"],
                                 busy = loading,
+                                onProbeState = { viewModel.loadState(account.id, repo) },
                                 onOpen = { openInBrowser(context, repo.htmlUrl) },
                                 onFavorite = { viewModel.addFavorite(repo, account.id) },
                                 onStar = { starred -> viewModel.star(account.id, repo, starred) },
@@ -457,13 +462,20 @@ private fun RepoActionCard(
     repo: RepoCandidate,
     source: RepoListSource?,
     accountId: Long?,
+    actionState: RepoActionState?,
     busy: Boolean,
+    onProbeState: () -> Unit,
     onOpen: () -> Unit,
     onFavorite: () -> Unit,
     onStar: (Boolean) -> Unit,
     onWatch: (Boolean) -> Unit,
     onFork: () -> Unit,
 ) {
+    LaunchedEffect(accountId, repo.owner, repo.repo) {
+        if (accountId != null) onProbeState()
+    }
+    val starred = actionState?.starred ?: (source == RepoListSource.STARRED)
+    val watched = actionState?.watching ?: (source == RepoListSource.WATCHED)
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 13.dp, end = 8.dp, top = 11.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -503,8 +515,6 @@ private fun RepoActionCard(
             ) {
                 TextButton(onClick = onOpen) { Text("Open") }
                 TextButton(onClick = onFavorite, enabled = accountId != null) { Text("Favorite") }
-                val starred = source == RepoListSource.STARRED
-                val watched = source == RepoListSource.WATCHED
                 TextButton(onClick = { onStar(!starred) }, enabled = !busy && accountId != null) { Text(if (starred) "Unstar" else "Star") }
                 TextButton(onClick = { onWatch(!watched) }, enabled = !busy && accountId != null) { Text(if (watched) "Unwatch" else "Watch") }
                 TextButton(onClick = onFork, enabled = !busy && accountId != null) { Text("Fork") }

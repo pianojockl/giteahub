@@ -244,11 +244,12 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = "Roadmap") {
                     Text(
-                        "Dashboard, Explore, repository browsing/management, Markdown issues/PRs/releases with " +
-                            "comments, issue creation, close/reopen, PR merge and checks, commit status, search/filter, " +
-                            "file finder, cache management, backup/restore, file creation/upload/delete and branch " +
-                            "management are implemented. Possible future work: configurable cache limits, inline PR " +
-                            "review comments, notifications, wiki, offline multi-branch snapshots and adaptive tablet layouts.",
+                        "Dashboard, adaptive navigation, Explore, notifications, profiles, repository " +
+                            "browsing/management, Markdown issues/PRs/releases with comments, issue creation, " +
+                            "close/reopen, PR merge and checks, commit status, deep links, branch ZIP and release asset " +
+                            "downloads, search/filter, file finder, cache management, backup/restore and editing are " +
+                            "implemented. Possible future work: configurable cache limits, inline PR review comments, " +
+                            "wiki, offline multi-branch snapshots, tablet list-detail layouts and string localization.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

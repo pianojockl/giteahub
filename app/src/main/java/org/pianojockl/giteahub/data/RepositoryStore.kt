@@ -1554,7 +1554,7 @@ class RepositoryStore(
         withContext(Dispatchers.IO) {
             val favorite = favoriteDao.getById(favoriteId)
                 ?: throw ForgeException(null, "This favorite no longer exists.")
-            apiForFavorite(favorite).streamReleaseAsset(favorite.toRef(), asset, sink)
+            apiFor(favorite).streamReleaseAsset(favorite.toRef(), asset, sink)
         }
 
     // ---------------------------------------------------------------------

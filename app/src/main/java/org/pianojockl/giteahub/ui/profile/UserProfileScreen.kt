@@ -96,16 +96,16 @@ class UserProfileViewModel(
         val previous = _state.value
         _state.value = if (refreshing) previous.copy(refreshing = true, error = null) else ProfileState(loading = true)
         viewModelScope.launch {
-            val profile = runCatching { repositories.getUserProfile(accountId, login) }
-            val repos = runCatching { repositories.getUserRepositories(accountId, login, 1) }
+            val profile = repositories.getUserProfile(accountId, login)
+            val repos = repositories.getUserRepositories(accountId, login, 1)
             profile.onSuccess { user ->
-                val repoResult = repos.getOrNull()
+                val repoList = repos.getOrNull()
                 _state.value = ProfileState(
                     loading = false,
                     profile = user,
-                    repos = repoResult.orEmpty(),
+                    repos = repoList.orEmpty(),
                     page = 1,
-                    hasMore = (repoResult?.size ?: 0) >= PAGE_SIZE,
+                    hasMore = (repoList?.size ?: 0) >= PAGE_SIZE,
                     reposError = repos.exceptionOrNull()?.let { friendlyMessage(it) },
                 )
             }.onFailure {

@@ -10,7 +10,7 @@ Built with Kotlin and Jetpack Compose, in the Catppuccin colour palette.
 Planned work (UI improvements, new features, technical debt) is tracked in
 [ROADMAP.md](ROADMAP.md).
 
-## Features (0.8.0)
+## Features (0.9.0)
 
 - [x] Local favorites from GitHub and self-hosted Gitea/Forgejo, added by URL
 - [x] Browse an account's own/collaborator/organization repositories and its starred repositories, then add any of them to favorites
@@ -19,6 +19,17 @@ Planned work (UI improvements, new features, technical debt) is tracked in
 - [x] **Repository browser:** browse My repositories, Starred, Watched and Most visited sources for each account, with search/topic/archived/template filters, Add favorite, Star/Unstar, Watch/Unwatch, Fork and Create repository actions; Gitea/Forgejo admins can also adopt unadopted repositories
 - [x] **Repository settings:** edit name, description, private/archived flags, feature toggles (issues/wiki/pull requests), default branch and topics; list/add/remove collaborators; list stargazers/watchers/forks; transfer ownership; delete the repository (with confirmation)
 - [x] **Richer repository metadata:** archived/fork/private/template badges, topics, star/fork/watcher/open-issue counts and language percentages on the repository header
+- [x] **Adaptive navigation:** bottom navigation on phones, navigation rail on wide screens (Dashboard, Favorites, Explore, Offline, Settings)
+- [x] **Swipeable repository tabs:** Files / README / History use real tabs with horizontal swipe (selected tab survives configuration changes)
+- [x] **Notifications:** per-account notification list with unread filter, pull-to-refresh, mark read, mark all read, type icons and tap-to-open (matching favorite repository or browser)
+- [x] **User & organization profiles:** open profiles from Explore with avatar, bio, facts, counts, paginated repository list and Add favorite / Open actions
+- [x] **In-app release asset downloads:** stream release assets to a document-picker location (works for private repos with the account token)
+- [x] **Branch ZIP downloads:** download the current branch/tag archive as a ZIP from the repository overflow menu
+- [x] **GitHub deep links:** opening a github.com repository URL routes to the favorite if known, otherwise pre-fills Add repository
+- [x] **Star/watch truth:** repository browser probes actual starred/watched state per visible card and updates after actions
+- [x] **Comment pagination:** load more comments in issue and PR details (50 per page)
+- [x] **Collapsible large diffs:** diffs over 160 lines collapse with a Show full diff toggle
+- [x] **Admin gating:** Repository settings becomes read-only when the forge reports no admin rights
 - [x] **Interactive Issues & Pull requests:** comment in Markdown, create issues, close/reopen issues and PRs, merge PRs (merge/squash/rebase) with confirmation; comments and merge/state actions require the opt-in write token
 - [x] **Issues:** open/closed/all issue lists with pagination (auto-loads near the end), labels, Markdown body and comments, and a detail view
 - [x] **Pull requests:** open/closed/all PR lists with pagination, PR detail with commits, Markdown body/comments, check statuses and the full file diff
@@ -108,9 +119,10 @@ Editing is **off by default**. Add an optional **write token** when creating an 
 - Snapshots cover the default branch only; browsing another branch/tag offline requires caching it while online or refreshing after switching the snapshot's branch by changing the favorite's default branch upstream.
 - Offline History prefetches the newest three pages; older pages and unviewed diffs require a connection.
 - Editing supports existing UTF-8 text files up to 512 KB. New files can be text up to 512 KB or uploaded binary files up to 2 MB; binary files cannot be edited, renamed or downloaded in-app afterwards (view/share/download existing binaries as before). Renaming is not implemented. Protected branches and server-side rules still apply.
-- Inline code-review comments on diff lines, review approval/request-changes flows, labels/milestones/assignees editing, editing existing issue/PR text, and issue/PR deletion are not implemented yet. Releases remain read-only; release assets open in the browser. All issue/PR write actions use the opt-in write token.
-- Pagination covers issues, pull requests and releases; issue/PR comments currently load the first page (50) only.
-- Comment-on-comment threading is shown as a flat list (the forge's parent relationship is not represented yet).
+- Inline code-review comments on diff lines, review approval/request-changes flows, labels/milestones/assignees editing, editing existing issue/PR text, and issue/PR deletion are not implemented yet. Releases remain read-only (asset downloads are supported); all issue/PR write actions use the opt-in write token.
+- Comment-on-comment threading is shown as a flat list (the forge's parent relationship is not represented yet). Comment pagination loads 50 at a time via Load more.
+- Deep links cover github.com; arbitrary self-hosted Gitea/Forgejo hosts still need Add repository. Notification taps open the matching favorite repository when available, otherwise the browser (not the exact issue/PR screen yet).
+- Wide screens get a navigation rail, but full two-pane tablet list-detail layouts are not implemented yet. UI strings remain mostly hardcoded in Kotlin; localization groundwork is still open.
 - Explore and repository browsing require a connected account with a read token; public unauthenticated search is not supported yet. Starred/Watched lists and star/watch toggles are best-effort and depend on the forge's API permissions.
 - File-scoped history is fetched live and is not cached for offline use.
 - Backups exclude tokens, offline snapshots, cached files and account write tokens. Restored accounts without tokens show *Set token* in Accounts; existing favorites/accounts are kept when restoring (merge, not replace).
@@ -133,12 +145,12 @@ Every successful run uploads a versioned APK as the `giteahub-debug` workflow ar
 Tags named `v*` also publish a GitHub Release. The debug signing key is cached in CI, so
 new builds install over older ones with `adb install -r`.
 
-Latest APK: [v0.8.0](https://github.com/pianojockl/giteahub/releases/latest), or download
-`giteahub-0.8.0-debug.apk` from the releases page and open it on the phone. With `gh`:
+Latest APK: [v0.9.0](https://github.com/pianojockl/giteahub/releases/latest), or download
+`giteahub-0.9.0-debug.apk` from the releases page and open it on the phone. With `gh`:
 
 ```sh
-gh release download v0.8.0 --repo pianojockl/giteahub --pattern '*.apk'
-adb install -r giteahub-0.8.0-debug.apk
+gh release download v0.9.0 --repo pianojockl/giteahub --pattern '*.apk'
+adb install -r giteahub-0.9.0-debug.apk
 ```
 
 Requires Android 8.0 (API 26) or newer; compiled and targeted against Android 17 (API 37).

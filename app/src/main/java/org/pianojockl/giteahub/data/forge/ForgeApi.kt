@@ -15,6 +15,8 @@ import org.pianojockl.giteahub.data.model.PullRequestDetail
 import org.pianojockl.giteahub.data.model.PullRequestResult
 import org.pianojockl.giteahub.data.model.PullRequestSummary
 import org.pianojockl.giteahub.data.model.RefSet
+import org.pianojockl.giteahub.data.model.NotificationItem
+import org.pianojockl.giteahub.data.model.ReleaseAsset
 import org.pianojockl.giteahub.data.model.ReleaseInfo
 import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.RepoEntry
@@ -24,6 +26,7 @@ import org.pianojockl.giteahub.data.model.RepositoryDetails
 import org.pianojockl.giteahub.data.model.SocialEntry
 import org.pianojockl.giteahub.data.model.SocialKind
 import org.pianojockl.giteahub.data.model.TreeListing
+import org.pianojockl.giteahub.data.model.UserProfile
 import org.pianojockl.giteahub.data.model.UserSummary
 import java.io.InputStream
 

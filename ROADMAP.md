@@ -15,22 +15,33 @@ and the interactive half of Issues/PRs is still missing.
 
 ## Progress log
 
-### In progress: v0.8.0 "Interactive" (2026-12-23, target 0.8.0)
+### Shipped: v0.8.0, v0.8.x fixes and v0.9.0 "Discovery & adaptive" (2026-12-23, target 0.9.0)
 
-Implemented and passing tests locally/CI for:
-- §1 P0 items 1–8 (Markdown bodies, real feature toggles, removal undo, avatars via Coil,
-  offline/stale banner, pull-to-refresh, searchable ref bottom sheet, list truncation
-  notices) and §1 P1 items 11, 12 (pagination for issues/PRs/releases; shared chunked
-  `DiffCard`; inline comment pagination and fully virtualized per-line diffs remain
-  polish), 14 (tappable checks + checks on PR detail), 16 (partially: star/watch truth
-  still open), 21 partial (DiffCard).
-- Epic A.1–A.5: comment on issues/PRs, create issues, close/reopen issues and PRs,
-  merge PRs (merge/squash/rebase confirmation), PR comments and checks.
+- v0.8.0: §1 P0 items 1–8 (Markdown bodies, real feature toggles, removal undo, avatars
+  via Coil, offline/stale banner, pull-to-refresh, searchable ref bottom sheet), §1 P1
+  items 11 (pagination for issues/PRs/releases), 12 (shared chunked `DiffCard`, O(n²)
+  fix), 14 (tappable checks + checks on PR detail) and Epic A.1–A.5 (comment on
+  issues/PRs, create issues, close/reopen issues and PRs, merge PRs with
+  merge/squash/rebase confirmation, PR comments/checks).
+- v0.8.x: comment pagination (50/page, Load more), collapsible large diffs (160-line
+  preview), true star/watch probes in repository browser, `canAdmin` gating in
+  Repository settings, refresh errors keep the existing list visible.
+- v0.9.0: item 9 (swipeable Files/README/History tabs with saved selection), item 10
+  (adaptive bottom navigation bar / navigation rail), 15/16 (admin gating + star/watch
+  truth), 18 (github.com deep links to favorite or prefilled Add repository), 19
+  (branch/tag ZIP download via document picker), Epic B (notifications screen with
+  unread filter, mark read/all read, open favorite or browser), Epic C (user/org
+  profiles from Explore with paginated repos and favorite/open), Epic D (in-app release
+  asset downloads streaming to a document picker).
 
-Still open for v0.8.x / follow-up: comment pagination (first 50 only), true per-line lazy
-diff rendering (currently chunked 80-line text blocks), star/watch truth and `canAdmin`
-gating of repository settings, comment threading. The §4 sequence below continues with
-v0.9.0 "Discovery & adaptive".
+### Still open after v0.9.0
+
+- Item 17 (string resources/localization) and the two-pane list-detail part of item 20
+  (navigation rail is done) remain open.
+- Inline PR review comments, labels/milestones/assignees editing, notification deep
+  link to the exact issue/PR (currently favorite repo or browser), Gitea wiki,
+  OAuth device flow, tokenless Explore, multi-branch offline snapshots and release
+  build hardening remain in later releases.
 
 ---
 

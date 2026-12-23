@@ -185,14 +185,14 @@ fun ReleasesScreen(viewModel: ReleasesViewModel, onBack: () -> Unit, modifier: M
                             }
                         }
                     }
-                    if (state.releases.size >= 30) {
-                        item(key = "truncated") {
-                            Text(
-                                "Showing the first ${state.releases.size} releases — more may exist. Open the forge for the complete list.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                }
+                if (state.releases.size >= 30) {
+                    item(key = "truncated") {
+                        Text(
+                            "Showing the first ${state.releases.size} releases — more may exist. Open the forge for the complete list.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

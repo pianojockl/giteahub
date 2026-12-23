@@ -563,4 +563,43 @@ internal class GiteaApi(
     override suspend fun getCommitStatus(ref: RepoRef, sha: String): CommitStatus? =
         runCatching { parseCommitStatus(http.getJson("${repoUrl(ref)}/commits/${enc(sha)}/status").asObjectOrNull() ?: error("empty")) }.getOrNull()
 
+
+    override suspend fun addIssueComment(ref: RepoRef, number: Long, body: String): IssueComment {
+        val payload = http.postJson(
+            "${repoUrl(ref)}/issues/$number/comments",
+            buildJsonObject { put("body", body) }.toString(),
+        ).asObjectOrNull() ?: throw ForgeException(null, "Unexpected comment response from the Gitea server.")
+        return parseIssueComment(payload)
+    }
+
+    override suspend fun createIssue(ref: RepoRef, title: String, body: String): IssueSummary {
+        val payload = http.postJson(
+            "${repoUrl(ref)}/issues",
+            buildJsonObject { put("title", title); put("body", body) }.toString(),
+        ).asObjectOrNull() ?: throw ForgeException(null, "Unexpected issue response from the Gitea server.")
+        return parseIssueSummary(payload)
+    }
+
+    override suspend fun setIssueState(ref: RepoRef, number: Long, state: String) {
+        http.patchJson(
+            "${repoUrl(ref)}/issues/$number",
+            buildJsonObject { put("state", state) }.toString(),
+        )
+    }
+
+    override suspend fun setPullRequestState(ref: RepoRef, number: Long, state: String) {
+        http.patchJson(
+            "${repoUrl(ref)}/pulls/$number",
+            buildJsonObject { put("state", state) }.toString(),
+        )
+    }
+
+    override suspend fun mergePullRequest(ref: RepoRef, number: Long, method: String, message: String?) {
+        val payload = buildJsonObject {
+            put("do", method)
+            if (!message.isNullOrBlank()) put("merge_message_field", message)
+        }.toString()
+        http.postJson("${repoUrl(ref)}/pulls/$number/merge", payload)
+    }
+
 }

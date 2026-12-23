@@ -168,6 +168,13 @@ interface ForgeApi {
     suspend fun listReleases(ref: RepoRef): List<ReleaseInfo>
     suspend fun getCommitStatus(ref: RepoRef, sha: String): CommitStatus?
 
+    // Issue and pull request writes (require the opt-in write token)
+    suspend fun addIssueComment(ref: RepoRef, number: Long, body: String): IssueComment
+    suspend fun createIssue(ref: RepoRef, title: String, body: String): IssueSummary
+    suspend fun setIssueState(ref: RepoRef, number: Long, state: String)
+    suspend fun setPullRequestState(ref: RepoRef, number: Long, state: String)
+    suspend fun mergePullRequest(ref: RepoRef, number: Long, method: String, message: String?)
+
     suspend fun getPathsLastModified(ref: RepoRef, refName: String, paths: List<String>): Map<String, Long?>?
 }
 

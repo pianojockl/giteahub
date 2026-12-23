@@ -17,17 +17,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,10 +39,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +64,7 @@ import org.pianojockl.giteahub.data.model.IssueSummary
 import org.pianojockl.giteahub.ui.components.Avatar
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
+import org.pianojockl.giteahub.ui.components.InfoBanner
 import org.pianojockl.giteahub.ui.components.LinkMenuButton
 import org.pianojockl.giteahub.ui.components.LinkMenuCopyItem
 import org.pianojockl.giteahub.ui.components.LoadingBox
@@ -71,72 +76,222 @@ data class IssueListState(
     val refreshing: Boolean = false,
     val issues: List<IssueSummary> = emptyList(),
     val error: String? = null,
+    val canWrite: Boolean = false,
+    val creating: Boolean = false,
+    val notice: String? = null,
+    val noticeIsError: Boolean = false,
 )
+
 data class IssueDetailState(
     val loading: Boolean = true,
     val detail: IssueDetail? = null,
     val comments: List<IssueComment> = emptyList(),
     val error: String? = null,
+    val canWrite: Boolean = false,
+    val submitting: Boolean = false,
+    val notice: String? = null,
+    val noticeIsError: Boolean = false,
 )
 
 class IssuesViewModel(private val repositories: RepositoryStore, private val favoriteId: Long) : ViewModel() {
     private val _state = MutableStateFlow(IssueListState())
     val state: StateFlow<IssueListState> = _state.asStateFlow()
     private var current = "open"
-    init { load("open") }
+
+    init {
+        load("open")
+        viewModelScope.launch { _state.value = _state.value.copy(canWrite = repositories.canEdit(favoriteId)) }
+    }
+
     fun setFilter(stateName: String) {
         if (stateName == current) return
         current = stateName
         load(stateName)
     }
+
     fun retry() = load(current)
+
     fun refresh() {
         if (_state.value.loading || _state.value.refreshing) return
         load(current, refreshing = _state.value.issues.isNotEmpty())
     }
+
     private fun load(filter: String, refreshing: Boolean = false) {
         if (refreshing) {
             _state.value = _state.value.copy(refreshing = true, error = null)
         } else {
-            _state.value = IssueListState(loading = true)
+            val previous = _state.value
+            _state.value = IssueListState(loading = true, canWrite = previous.canWrite, notice = previous.notice, noticeIsError = previous.noticeIsError)
         }
         viewModelScope.launch {
             runCatching { repositories.listIssues(favoriteId, filter) }
-                .onSuccess { _state.value = IssueListState(loading = false, issues = it) }
+                .onSuccess {
+                    val previous = _state.value
+                    _state.value = IssueListState(
+                        loading = false,
+                        issues = it,
+                        canWrite = previous.canWrite,
+                        notice = previous.notice,
+                        noticeIsError = previous.noticeIsError,
+                    )
+                }
                 .onFailure {
                     _state.value = _state.value.copy(loading = false, refreshing = false, error = friendlyMessage(it))
                 }
         }
     }
+
+    fun createIssue(title: String, body: String) {
+        if (_state.value.creating) return
+        _state.value = _state.value.copy(creating = true, notice = null)
+        viewModelScope.launch {
+            repositories.createIssue(favoriteId, title, body)
+                .onSuccess { issue ->
+                    _state.value = _state.value.copy(
+                        creating = false,
+                        notice = "Created issue #${issue.number}.",
+                        noticeIsError = false,
+                    )
+                    load(current)
+                }
+                .onFailure {
+                    _state.value = _state.value.copy(
+                        creating = false,
+                        notice = friendlyMessage(it),
+                        noticeIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun dismissNotice() {
+        _state.value = _state.value.copy(notice = null)
+    }
 }
 
 class IssueDetailViewModel(
-    private val repositories: RepositoryStore, private val favoriteId: Long, private val number: Long,
+    private val repositories: RepositoryStore,
+    private val favoriteId: Long,
+    private val number: Long,
 ) : ViewModel() {
     private val _state = MutableStateFlow(IssueDetailState())
     val state: StateFlow<IssueDetailState> = _state.asStateFlow()
-    init { load() }
-    fun load() {
-        _state.value = IssueDetailState(loading = true)
+
+    init {
+        load()
+        viewModelScope.launch { _state.value = _state.value.copy(canWrite = repositories.canEdit(favoriteId)) }
+    }
+
+    fun load() = fetch(keepNotice = false)
+
+    private fun fetch(keepNotice: Boolean) {
+        val previous = _state.value
+        _state.value = IssueDetailState(
+            loading = true,
+            detail = if (keepNotice) previous.detail else null,
+            comments = if (keepNotice) previous.comments else emptyList(),
+            canWrite = previous.canWrite,
+            notice = if (keepNotice) previous.notice else null,
+            noticeIsError = if (keepNotice) previous.noticeIsError else false,
+        )
         viewModelScope.launch {
             runCatching {
                 val detail = repositories.getIssue(favoriteId, number)
                 val comments = runCatching { repositories.listIssueComments(favoriteId, number) }.getOrDefault(emptyList())
                 detail to comments
             }.onSuccess { (detail, comments) ->
-                _state.value = IssueDetailState(loading = false, detail = detail, comments = comments)
-            }.onFailure { _state.value = IssueDetailState(loading = false, error = friendlyMessage(it)) }
+                val current = _state.value
+                _state.value = IssueDetailState(
+                    loading = false,
+                    detail = detail,
+                    comments = comments,
+                    canWrite = current.canWrite,
+                    notice = current.notice,
+                    noticeIsError = current.noticeIsError,
+                )
+            }.onFailure {
+                _state.value = _state.value.copy(loading = false, error = friendlyMessage(it))
+            }
         }
+    }
+
+    fun addComment(body: String) {
+        if (_state.value.submitting || body.isBlank()) return
+        _state.value = _state.value.copy(submitting = true, notice = null)
+        viewModelScope.launch {
+            repositories.addIssueComment(favoriteId, number, body)
+                .onSuccess {
+                    _state.value = _state.value.copy(
+                        submitting = false,
+                        notice = "Comment posted.",
+                        noticeIsError = false,
+                    )
+                    fetch(keepNotice = true)
+                }
+                .onFailure {
+                    _state.value = _state.value.copy(
+                        submitting = false,
+                        notice = friendlyMessage(it),
+                        noticeIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun setState(newState: String) {
+        if (_state.value.submitting) return
+        _state.value = _state.value.copy(submitting = true, notice = null)
+        viewModelScope.launch {
+            repositories.setIssueState(favoriteId, number, newState)
+                .onSuccess {
+                    _state.value = _state.value.copy(
+                        submitting = false,
+                        notice = if (newState == "closed") "Closed issue #$number." else "Reopened issue #$number.",
+                        noticeIsError = false,
+                    )
+                    fetch(keepNotice = true)
+                }
+                .onFailure {
+                    _state.value = _state.value.copy(
+                        submitting = false,
+                        notice = friendlyMessage(it),
+                        noticeIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun dismissNotice() {
+        _state.value = _state.value.copy(notice = null)
     }
 }
 
 @Composable
 fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var filter by remember { mutableStateOf("open") }
+    var filter by rememberSaveable { mutableStateOf("open") }
+    var showCreate by remember { mutableStateOf(false) }
+
+    if (showCreate) {
+        CreateIssueDialog(
+            onDismiss = { showCreate = false },
+            onCreate = { title, body ->
+                showCreate = false
+                viewModel.createIssue(title, body)
+            },
+        )
+    }
+
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            if (state.canWrite) {
+                FloatingActionButton(onClick = { showCreate = true }) {
+                    Icon(Icons.Filled.Add, contentDescription = "New issue")
+                }
+            }
+        },
         topBar = {
             TopAppBar(
                 title = { Text("Issues", fontWeight = FontWeight.SemiBold) },
@@ -158,57 +313,74 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
                     )
                 }
             }
+            state.notice?.let { notice ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (state.noticeIsError) {
+                        ErrorBanner(notice, modifier = Modifier.weight(1f))
+                    } else {
+                        InfoBanner(notice, modifier = Modifier.weight(1f))
+                    }
+                    TextButton(onClick = viewModel::dismissNotice) { Text("Dismiss") }
+                }
+            }
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
                 onRefresh = viewModel::refresh,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
-            when {
-                state.loading -> LoadingBox(label = "Loading issues…")
-                state.error != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.error?.let { ErrorBanner(it) }
-                    TextButton(onClick = viewModel::retry) { Text("Try again") }
-                }
-                state.issues.isEmpty() -> EmptyState(title = "No ${filter} issues", body = "No issues were returned for this repository.")
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(state.issues, key = { it.number }) { issue ->
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier.fillMaxWidth().clickable { onOpenIssue(issue.number) },
-                        ) {
-                            Column(Modifier.padding(13.dp)) {
+                when {
+                    state.loading -> LoadingBox(label = "Loading issues…")
+                    state.error != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.error?.let { ErrorBanner(it) }
+                        TextButton(onClick = viewModel::retry) { Text("Try again") }
+                    }
+                    state.issues.isEmpty() -> EmptyState(title = "No $filter issues", body = "No issues were returned for this repository.")
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(state.issues, key = { it.number }) { issue ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier.fillMaxWidth().clickable { onOpenIssue(issue.number) },
+                            ) {
+                                Column(Modifier.padding(13.dp)) {
+                                    Text(
+                                        "#${issue.number} ${issue.title}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Avatar(issue.authorAvatarUrl, issue.author, size = 18.dp)
+                                        Text(
+                                            "${issue.state} · ${issue.author} · ${relativeTime(issue.updatedAt.takeIf { it != null && it > 0 })}" +
+                                                if (issue.commentCount > 0) " · ${issue.commentCount} comments" else "",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (state.issues.size >= 30) {
+                            item(key = "truncated") {
                                 Text(
-                                    "#${issue.number} ${issue.title}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    "${issue.state} · ${issue.author} · ${relativeTime(issue.updatedAt.takeIf { it != null && it > 0 })}" +
-                                        if (issue.commentCount > 0) " · ${issue.commentCount} comments" else "",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    "Showing the first ${state.issues.size} issues — more may exist. Open the forge for the complete list.",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                                 )
                             }
                         }
                     }
-                    if (state.issues.size >= 30) {
-                        item(key = "truncated") {
-                            Text(
-                                "Showing the first ${state.issues.size} issues — more may exist. Open the forge for the complete list.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-                            )
-                        }
-                    }
                 }
-            }
             }
         }
     }
@@ -218,6 +390,7 @@ fun IssuesScreen(viewModel: IssuesViewModel, onOpenIssue: (Long) -> Unit, onBack
 fun IssueDetailScreen(viewModel: IssueDetailViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val detail = state.detail
+    var comment by remember(detail?.summary?.number) { mutableStateOf("") }
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -238,8 +411,8 @@ fun IssueDetailScreen(viewModel: IssueDetailViewModel, onBack: () -> Unit, modif
         },
     ) { padding ->
         when {
-            state.loading -> LoadingBox(Modifier.padding(padding), "Loading issue…")
-            state.error != null -> Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.loading && detail == null -> LoadingBox(Modifier.padding(padding), "Loading issue…")
+            state.error != null && detail == null -> Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.error?.let { ErrorBanner(it) }
                 TextButton(onClick = viewModel::load) { Text("Try again") }
             }
@@ -249,6 +422,21 @@ fun IssueDetailScreen(viewModel: IssueDetailViewModel, onBack: () -> Unit, modif
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                state.notice?.let { notice ->
+                    item(key = "notice") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (state.noticeIsError) {
+                                ErrorBanner(notice, modifier = Modifier.weight(1f))
+                            } else {
+                                InfoBanner(notice, modifier = Modifier.weight(1f))
+                            }
+                            TextButton(onClick = viewModel::dismissNotice) { Text("Dismiss") }
+                        }
+                    }
+                }
                 item(key = "issue") {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(15.dp)) {
@@ -271,6 +459,23 @@ fun IssueDetailScreen(viewModel: IssueDetailViewModel, onBack: () -> Unit, modif
                                 Spacer(Modifier.height(10.dp))
                                 MarkdownBody(detail.body, modifier = Modifier.fillMaxWidth())
                             }
+                            if (state.canWrite) {
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.setState(if (detail.summary.state.equals("open", true)) "closed" else "open")
+                                    },
+                                    enabled = !state.submitting,
+                                ) {
+                                    Text(
+                                        when {
+                                            state.submitting -> "Updating…"
+                                            detail.summary.state.equals("open", true) -> "Close issue"
+                                            else -> "Reopen issue"
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -280,23 +485,99 @@ fun IssueDetailScreen(viewModel: IssueDetailViewModel, onBack: () -> Unit, modif
                 if (state.comments.isEmpty()) {
                     item(key = "no-comments") { Text("No comments.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                items(state.comments) { comment ->
+                items(state.comments) { commentItem ->
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(13.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Avatar(comment.authorAvatarUrl, comment.author, size = 22.dp)
+                                Avatar(commentItem.authorAvatarUrl, commentItem.author, size = 22.dp)
                                 Text(
-                                    "${comment.author}" + (comment.createdAt?.let { " · ${relativeTime(it)}" } ?: ""),
+                                    "${commentItem.author}" + (commentItem.createdAt?.let { " · ${relativeTime(it)}" } ?: ""),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
-                            MarkdownBody(comment.body, modifier = Modifier.fillMaxWidth())
+                            MarkdownBody(commentItem.body, modifier = Modifier.fillMaxWidth())
                         }
+                    }
+                }
+                item(key = "comment-composer") {
+                    if (state.canWrite) {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = comment,
+                                    onValueChange = { comment = it },
+                                    label = { Text("Write a comment (Markdown supported)") },
+                                    enabled = !state.submitting,
+                                    minLines = 2,
+                                    maxLines = 6,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        if (state.submitting) "Posting…" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Button(
+                                        onClick = {
+                                            val text = comment
+                                            comment = ""
+                                            viewModel.addComment(text)
+                                        },
+                                        enabled = !state.submitting && comment.isNotBlank(),
+                                    ) { Text("Post comment") }
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            "Add a write token for this account under Accounts to comment or close/reopen issues.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun CreateIssueDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String, String) -> Unit,
+) {
+    var title by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New issue") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = body,
+                    onValueChange = { body = it },
+                    label = { Text("Description (Markdown supported)") },
+                    minLines = 3,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(title.trim(), body.trim()) }, enabled = title.isNotBlank()) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

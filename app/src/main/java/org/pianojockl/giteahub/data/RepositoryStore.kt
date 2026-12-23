@@ -1443,6 +1443,59 @@ class RepositoryStore(
     suspend fun listPullRequestCommits(favoriteId: Long, number: Long): List<CommitInfo> =
         withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listPullRequestCommits(favoriteDao.getById(favoriteId)!!.toRef(), number) }
 
+    // ---------------------------------------------------------------------
+    // Interactive issues and pull requests (write token required)
+    // ---------------------------------------------------------------------
+
+    suspend fun addIssueComment(favoriteId: Long, number: Long, body: String): Result<IssueComment> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(body.isNotBlank()) { "Comment cannot be empty." }
+                val (favorite, api) = writeApiForFavorite(favoriteId)
+                api.addIssueComment(favorite.toRef(), number, body.trim())
+            }
+        }
+
+    suspend fun createIssue(favoriteId: Long, title: String, body: String): Result<IssueSummary> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(title.isNotBlank()) { "Issue title cannot be empty." }
+                val (favorite, api) = writeApiForFavorite(favoriteId)
+                api.createIssue(favorite.toRef(), title.trim(), body.trim())
+            }
+        }
+
+    suspend fun setIssueState(favoriteId: Long, number: Long, state: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(state == "open" || state == "closed") { "Unsupported issue state." }
+                val (favorite, api) = writeApiForFavorite(favoriteId)
+                api.setIssueState(favorite.toRef(), number, state)
+            }
+        }
+
+    suspend fun setPullRequestState(favoriteId: Long, number: Long, state: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(state == "open" || state == "closed") { "Unsupported pull request state." }
+                val (favorite, api) = writeApiForFavorite(favoriteId)
+                api.setPullRequestState(favorite.toRef(), number, state)
+            }
+        }
+
+    suspend fun mergePullRequest(
+        favoriteId: Long,
+        number: Long,
+        method: String,
+        message: String?,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(method in setOf("merge", "squash", "rebase")) { "Unsupported merge method." }
+            val (favorite, api) = writeApiForFavorite(favoriteId)
+            api.mergePullRequest(favorite.toRef(), number, method, message?.trim()?.takeIf { it.isNotEmpty() })
+        }
+    }
+
     suspend fun getCommitStatus(favoriteId: Long, sha: String): CommitStatus? =
         withContext(Dispatchers.IO) {
             runCatching {

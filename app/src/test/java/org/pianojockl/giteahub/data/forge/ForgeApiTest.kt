@@ -526,4 +526,97 @@ class ForgeApiTest {
         }
     }
 
+
+    @Test
+    fun githubIssueAndPullRequestWrites() {
+        runBlocking {
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"user":{"login":"alice"},"body":"Looks good","created_at":"2026-12-18T12:00:00Z"}""",
+                ),
+            )
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"number":12,"title":"New issue","state":"open","user":{"login":"alice"},"html_url":"https://github.com/owner/repo/issues/12"}""",
+                ),
+            )
+            server.enqueue(MockResponse().setBody("""{"number":12,"state":"closed"}"""))
+            server.enqueue(MockResponse().setBody("""{"number":3,"state":"closed"}"""))
+            server.enqueue(MockResponse().setBody("""{"merged":true,"message":"done"}"""))
+
+            val api = GitHubApi(client, "write-tok", apiBase())
+            val comment = api.addIssueComment(ref, 5, "Looks good")
+            assertEquals("alice", comment.author)
+            assertEquals("Looks good", comment.body)
+            val issue = api.createIssue(ref, "New issue", "Details")
+            assertEquals(12L, issue.number)
+            api.setIssueState(ref, 12, "closed")
+            api.setPullRequestState(ref, 3, "closed")
+            api.mergePullRequest(ref, 3, "squash", "Squash it")
+
+            val commentReq = server.takeRequest()
+            assertEquals("POST", commentReq.method)
+            assertEquals("/repos/owner/repo/issues/5/comments", commentReq.path)
+            assertTrue(commentReq.body.readUtf8().contains("Looks good"))
+            val createReq = server.takeRequest()
+            assertEquals("POST", createReq.method)
+            assertEquals("/repos/owner/repo/issues", createReq.path)
+            assertTrue(createReq.body.readUtf8().contains("New issue"))
+            val stateReq = server.takeRequest()
+            assertEquals("PATCH", stateReq.method)
+            assertEquals("/repos/owner/repo/issues/12", stateReq.path)
+            assertTrue(stateReq.body.readUtf8().contains("closed"))
+            val prReq = server.takeRequest()
+            assertEquals("PATCH", prReq.method)
+            assertEquals("/repos/owner/repo/pulls/3", prReq.path)
+            val mergeReq = server.takeRequest()
+            assertEquals("PUT", mergeReq.method)
+            assertEquals("/repos/owner/repo/pulls/3/merge", mergeReq.path)
+            val mergeBody = mergeReq.body.readUtf8()
+            assertTrue(mergeBody.contains("squash"))
+            assertTrue(mergeBody.contains("Squash it"))
+        }
+    }
+
+    @Test
+    fun giteaIssueAndPullRequestWrites() {
+        runBlocking {
+            server.enqueue(MockResponse().setBody("""{"user":{"login":"alice"},"body":"Hi"}"""))
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"number":7,"title":"Bug","state":"open","user":{"login":"alice"},"repository":{"full_name":"owner/repo"}}""",
+                ),
+            )
+            server.enqueue(MockResponse().setBody("""{"number":7,"state":"closed"}"""))
+            server.enqueue(MockResponse().setBody("""{"number":2,"state":"closed"}"""))
+            server.enqueue(MockResponse().setBody("""{"merged":true}"""))
+
+            val api = GiteaApi(client, server.url("/").toString().trimEnd('/'), "write-tok")
+            val giteaRef = ref.copy(kind = ForgeKind.GITEA, serverUrl = server.url("/").toString().trimEnd('/'))
+            assertEquals("Hi", api.addIssueComment(giteaRef, 7, "Hi").body)
+            assertEquals(7L, api.createIssue(giteaRef, "Bug", "Body").number)
+            api.setIssueState(giteaRef, 7, "closed")
+            api.setPullRequestState(giteaRef, 2, "closed")
+            api.mergePullRequest(giteaRef, 2, "merge", null)
+
+            val commentReq = server.takeRequest()
+            assertEquals("POST", commentReq.method)
+            assertEquals("/api/v1/repos/owner/repo/issues/7/comments", commentReq.path)
+            val createReq = server.takeRequest()
+            assertEquals("/api/v1/repos/owner/repo/issues", createReq.path)
+            assertTrue(createReq.body.readUtf8().contains("Bug"))
+            val stateReq = server.takeRequest()
+            assertEquals("PATCH", stateReq.method)
+            assertEquals("/api/v1/repos/owner/repo/issues/7", stateReq.path)
+            val prReq = server.takeRequest()
+            assertEquals("PATCH", prReq.method)
+            assertEquals("/api/v1/repos/owner/repo/pulls/2", prReq.path)
+            val mergeReq = server.takeRequest()
+            assertEquals("POST", mergeReq.method)
+            assertEquals("/api/v1/repos/owner/repo/pulls/2/merge", mergeReq.path)
+            val mergeBody = mergeReq.body.readUtf8()
+            assertTrue(mergeBody.contains("\"do\":\"merge\""))
+        }
+    }
+
 }

@@ -20,6 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,6 +30,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,12 +42,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -62,11 +66,13 @@ import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.CommitFile
 import org.pianojockl.giteahub.data.model.CommitInfo
+import org.pianojockl.giteahub.data.model.IssueComment
 import org.pianojockl.giteahub.data.model.PullRequestDetail
 import org.pianojockl.giteahub.data.model.PullRequestSummary
 import org.pianojockl.giteahub.ui.components.Avatar
 import org.pianojockl.giteahub.ui.components.EmptyState
 import org.pianojockl.giteahub.ui.components.ErrorBanner
+import org.pianojockl.giteahub.ui.components.InfoBanner
 import org.pianojockl.giteahub.ui.components.LinkMenuButton
 import org.pianojockl.giteahub.ui.components.LinkMenuCopyItem
 import org.pianojockl.giteahub.ui.components.LoadingBox
@@ -79,29 +85,40 @@ data class PullRequestListState(
     val pulls: List<PullRequestSummary> = emptyList(),
     val error: String? = null,
 )
+
 data class PullRequestDetailState(
     val loading: Boolean = true,
     val detail: PullRequestDetail? = null,
     val commits: List<CommitInfo> = emptyList(),
     val files: List<CommitFile> = emptyList(),
+    val comments: List<IssueComment> = emptyList(),
     val error: String? = null,
+    val canWrite: Boolean = false,
+    val submitting: Boolean = false,
+    val notice: String? = null,
+    val noticeIsError: Boolean = false,
 )
 
 class PullRequestsViewModel(private val repositories: RepositoryStore, private val favoriteId: Long) : ViewModel() {
     private val _state = MutableStateFlow(PullRequestListState())
     val state: StateFlow<PullRequestListState> = _state.asStateFlow()
     private var current = "open"
+
     init { load("open") }
+
     fun setFilter(filter: String) {
         if (filter == current) return
         current = filter
         load(filter)
     }
+
     fun retry() = load(current)
+
     fun refresh() {
         if (_state.value.loading || _state.value.refreshing) return
         load(current, refreshing = _state.value.pulls.isNotEmpty())
     }
+
     private fun load(filter: String, refreshing: Boolean = false) {
         if (refreshing) {
             _state.value = _state.value.copy(refreshing = true, error = null)
@@ -119,30 +136,136 @@ class PullRequestsViewModel(private val repositories: RepositoryStore, private v
 }
 
 class PullRequestDetailViewModel(
-    private val repositories: RepositoryStore, private val favoriteId: Long, private val number: Long,
+    private val repositories: RepositoryStore,
+    private val favoriteId: Long,
+    private val number: Long,
 ) : ViewModel() {
     private val _state = MutableStateFlow(PullRequestDetailState())
     val state: StateFlow<PullRequestDetailState> = _state.asStateFlow()
-    init { load() }
-    fun load() {
-        _state.value = PullRequestDetailState(loading = true)
+
+    init {
+        load()
+        viewModelScope.launch { _state.value = _state.value.copy(canWrite = repositories.canEdit(favoriteId)) }
+    }
+
+    fun load() = fetch(keepNotice = false)
+
+    private fun fetch(keepNotice: Boolean) {
+        val previous = _state.value
+        _state.value = PullRequestDetailState(
+            loading = true,
+            detail = if (keepNotice) previous.detail else null,
+            commits = if (keepNotice) previous.commits else emptyList(),
+            files = if (keepNotice) previous.files else emptyList(),
+            comments = if (keepNotice) previous.comments else emptyList(),
+            canWrite = previous.canWrite,
+            notice = if (keepNotice) previous.notice else null,
+            noticeIsError = if (keepNotice) previous.noticeIsError else false,
+        )
         viewModelScope.launch {
             runCatching {
                 val detail = repositories.getPullRequest(favoriteId, number)
                 val commits = runCatching { repositories.listPullRequestCommits(favoriteId, number) }.getOrDefault(emptyList())
                 val files = runCatching { repositories.getPullRequestDiff(favoriteId, number) }.getOrDefault(emptyList())
-                Triple(detail, commits, files)
-            }.onSuccess { (detail, commits, files) ->
-                _state.value = PullRequestDetailState(loading = false, detail = detail, commits = commits, files = files)
-            }.onFailure { _state.value = PullRequestDetailState(loading = false, error = friendlyMessage(it)) }
+                val comments = runCatching { repositories.listIssueComments(favoriteId, number) }.getOrDefault(emptyList())
+                detail to Triple(commits, files, comments)
+            }.onSuccess { (detail, extras) ->
+                val (commits, files, comments) = extras
+                val current = _state.value
+                _state.value = PullRequestDetailState(
+                    loading = false,
+                    detail = detail,
+                    commits = commits,
+                    files = files,
+                    comments = comments,
+                    canWrite = current.canWrite,
+                    notice = current.notice,
+                    noticeIsError = current.noticeIsError,
+                )
+            }.onFailure {
+                _state.value = _state.value.copy(loading = false, error = friendlyMessage(it))
+            }
         }
+    }
+
+    fun addComment(body: String) {
+        if (_state.value.submitting || body.isBlank()) return
+        _state.value = _state.value.copy(submitting = true, notice = null)
+        viewModelScope.launch {
+            repositories.addIssueComment(favoriteId, number, body)
+                .onSuccess {
+                    _state.value = _state.value.copy(
+                        submitting = false,
+                        notice = "Comment posted.",
+                        noticeIsError = false,
+                    )
+                    fetch(keepNotice = true)
+                }
+                .onFailure {
+                    _state.value = _state.value.copy(
+                        submitting = false,
+                        notice = friendlyMessage(it),
+                        noticeIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun setState(newState: String) {
+        if (_state.value.submitting) return
+        _state.value = _state.value.copy(submitting = true, notice = null)
+        viewModelScope.launch {
+            repositories.setPullRequestState(favoriteId, number, newState)
+                .onSuccess {
+                    _state.value = _state.value.copy(
+                        submitting = false,
+                        notice = if (newState == "closed") "Closed pull request #$number." else "Reopened pull request #$number.",
+                        noticeIsError = false,
+                    )
+                    fetch(keepNotice = true)
+                }
+                .onFailure {
+                    _state.value = _state.value.copy(
+                        submitting = false,
+                        notice = friendlyMessage(it),
+                        noticeIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun merge(method: String, message: String) {
+        if (_state.value.submitting) return
+        _state.value = _state.value.copy(submitting = true, notice = null)
+        viewModelScope.launch {
+            repositories.mergePullRequest(favoriteId, number, method, message)
+                .onSuccess {
+                    _state.value = _state.value.copy(
+                        submitting = false,
+                        notice = "Merged pull request #$number ($method).",
+                        noticeIsError = false,
+                    )
+                    fetch(keepNotice = true)
+                }
+                .onFailure {
+                    _state.value = _state.value.copy(
+                        submitting = false,
+                        notice = friendlyMessage(it),
+                        noticeIsError = true,
+                    )
+                }
+        }
+    }
+
+    fun dismissNotice() {
+        _state.value = _state.value.copy(notice = null)
     }
 }
 
 @Composable
 fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var filter by remember { mutableStateOf("open") }
+    var filter by rememberSaveable { mutableStateOf("open") }
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -172,59 +295,59 @@ fun PullRequestsScreen(viewModel: PullRequestsViewModel, onOpenPull: (Long) -> U
                 onRefresh = viewModel::refresh,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
-            when {
-                state.loading -> LoadingBox(label = "Loading pull requests…")
-                state.error != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.error?.let { ErrorBanner(it) }
-                    TextButton(onClick = viewModel::retry) { Text("Try again") }
-                }
-                state.pulls.isEmpty() -> EmptyState(title = "No ${filter} pull requests", body = "No pull requests were returned for this repository.")
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(state.pulls, key = { it.number }) { pull ->
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier.fillMaxWidth().clickable { onOpenPull(pull.number) },
-                        ) {
-                            Column(Modifier.padding(13.dp)) {
-                                Text(
-                                    "#${pull.number} ${pull.title}" + if (pull.isDraft) " (draft)" else "",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Avatar(pull.authorAvatarUrl, pull.author, size = 22.dp)
+                when {
+                    state.loading -> LoadingBox(label = "Loading pull requests…")
+                    state.error != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.error?.let { ErrorBanner(it) }
+                        TextButton(onClick = viewModel::retry) { Text("Try again") }
+                    }
+                    state.pulls.isEmpty() -> EmptyState(title = "No $filter pull requests", body = "No pull requests were returned for this repository.")
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(state.pulls, key = { it.number }) { pull ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier.fillMaxWidth().clickable { onOpenPull(pull.number) },
+                            ) {
+                                Column(Modifier.padding(13.dp)) {
                                     Text(
-                                        buildString {
-                                            append(pull.state)
-                                            if (pull.headRef.isNotBlank() && pull.baseRef.isNotBlank()) append(" · ${pull.headRef} → ${pull.baseRef}")
-                                            append(" · ${pull.author}")
-                                            append(" · ${relativeTime(pull.updatedAt)}")
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        "#${pull.number} ${pull.title}" + if (pull.isDraft) " (draft)" else "",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Avatar(pull.authorAvatarUrl, pull.author, size = 18.dp)
+                                        Text(
+                                            buildString {
+                                                append(pull.state)
+                                                if (pull.headRef.isNotBlank() && pull.baseRef.isNotBlank()) append(" · ${pull.headRef} → ${pull.baseRef}")
+                                                append(" · ${pull.author}")
+                                                append(" · ${relativeTime(pull.updatedAt)}")
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    if (state.pulls.size >= 30) {
-                        item(key = "truncated") {
-                            Text(
-                                "Showing the first ${state.pulls.size} pull requests — more may exist. Open the forge for the complete list.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-                            )
+                        if (state.pulls.size >= 30) {
+                            item(key = "truncated") {
+                                Text(
+                                    "Showing the first ${state.pulls.size} pull requests — more may exist. Open the forge for the complete list.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
-            }
             }
         }
     }
@@ -239,11 +362,25 @@ fun PullRequestDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val detail = state.detail
+    var comment by remember(detail?.summary?.number) { mutableStateOf("") }
+    var showMerge by remember { mutableStateOf(false) }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val added = if (dark) Color(0xFFA6E3A1) else Color(0xFF40A02B)
     val removed = if (dark) Color(0xFFF38BA8) else Color(0xFFD20F39)
     val hunk = if (dark) Color(0xFF89B4FA) else Color(0xFF1E66F5)
     val context = MaterialTheme.colorScheme.onSurface
+
+    if (showMerge && detail != null) {
+        MergeDialog(
+            number = detail.summary.number,
+            onDismiss = { showMerge = false },
+            onMerge = { method, message ->
+                showMerge = false
+                viewModel.merge(method, message)
+            },
+        )
+    }
+
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -264,8 +401,8 @@ fun PullRequestDetailScreen(
         },
     ) { padding ->
         when {
-            state.loading -> LoadingBox(Modifier.padding(padding), "Loading pull request…")
-            state.error != null -> Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.loading && detail == null -> LoadingBox(Modifier.padding(padding), "Loading pull request…")
+            state.error != null && detail == null -> Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.error?.let { ErrorBanner(it) }
                 TextButton(onClick = viewModel::load) { Text("Try again") }
             }
@@ -275,6 +412,21 @@ fun PullRequestDetailScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                state.notice?.let { notice ->
+                    item(key = "notice") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (state.noticeIsError) {
+                                ErrorBanner(notice, modifier = Modifier.weight(1f))
+                            } else {
+                                InfoBanner(notice, modifier = Modifier.weight(1f))
+                            }
+                            TextButton(onClick = viewModel::dismissNotice) { Text("Dismiss") }
+                        }
+                    }
+                }
                 item(key = "summary") {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(15.dp)) {
@@ -304,13 +456,95 @@ fun PullRequestDetailScreen(
                                 Spacer(Modifier.height(8.dp))
                                 MarkdownBody(detail.body, modifier = Modifier.fillMaxWidth())
                             }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "Read-only view: review, comments and merge actions are not implemented.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (state.canWrite) {
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    val isOpen = detail.summary.state.equals("open", true)
+                                    OutlinedButton(
+                                        onClick = { viewModel.setState(if (isOpen) "closed" else "open") },
+                                        enabled = !state.submitting,
+                                    ) {
+                                        Text(if (isOpen) "Close pull request" else "Reopen pull request")
+                                    }
+                                    if (isOpen && !detail.merged) {
+                                        Button(
+                                            onClick = { showMerge = true },
+                                            enabled = !state.submitting && detail.mergeable != false,
+                                        ) { Text("Merge…") }
+                                    }
+                                    if (state.submitting) {
+                                        Text("Updating…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } else if (isOpen && detail.mergeable == false) {
+                                        Text("Not mergeable", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
                         }
+                    }
+                }
+                item(key = "comments-header") {
+                    Text("Comments (${state.comments.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
+                if (state.comments.isEmpty()) {
+                    item(key = "no-comments") { Text("No comments.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                items(state.comments) { commentItem ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(13.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Avatar(commentItem.authorAvatarUrl, commentItem.author, size = 22.dp)
+                                Text(
+                                    "${commentItem.author}" + (commentItem.createdAt?.let { " · ${relativeTime(it)}" } ?: ""),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            MarkdownBody(commentItem.body, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+                item(key = "comment-composer") {
+                    if (state.canWrite) {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = comment,
+                                    onValueChange = { comment = it },
+                                    label = { Text("Write a comment (Markdown supported)") },
+                                    enabled = !state.submitting,
+                                    minLines = 2,
+                                    maxLines = 6,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        if (state.submitting) "Posting…" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Button(
+                                        onClick = {
+                                            val text = comment
+                                            comment = ""
+                                            viewModel.addComment(text)
+                                        },
+                                        enabled = !state.submitting && comment.isNotBlank(),
+                                    ) { Text("Post comment") }
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            "Add a write token for this account under Accounts to comment, close, reopen or merge pull requests.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 item(key = "commits-header") {
@@ -348,9 +582,10 @@ fun PullRequestDetailScreen(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             val patch = file.patch
                             if (patch != null) {
-                                val annotated: AnnotatedString = remember(patch, added, removed, hunk, context) {
+                                val lines = remember(patch) { patch.split('\n') }
+                                val annotated = remember(lines, added, removed, hunk, context) {
                                     buildAnnotatedString {
-                                        patch.split('\n').forEachIndexed { index, line ->
+                                        lines.forEachIndexed { index, line ->
                                             val start = length
                                             append(line)
                                             val style = when {
@@ -360,7 +595,7 @@ fun PullRequestDetailScreen(
                                                 else -> SpanStyle(color = context)
                                             }
                                             addStyle(style, start, length)
-                                            if (index != patch.split('\n').lastIndex) append('\n')
+                                            if (index != lines.lastIndex) append('\n')
                                         }
                                     }
                                 }
@@ -390,4 +625,44 @@ fun PullRequestDetailScreen(
             }
         }
     }
+}
+
+@Composable
+private fun MergeDialog(
+    number: Long,
+    onDismiss: () -> Unit,
+    onMerge: (String, String) -> Unit,
+) {
+    var method by remember { mutableStateOf("merge") }
+    var message by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Merge pull request #$number?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Choose a merge method:", style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("merge" to "Merge", "squash" to "Squash", "rebase" to "Rebase").forEach { (value, label) ->
+                        FilterChip(
+                            selected = method == value,
+                            onClick = { method = value },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = message,
+                    onValueChange = { message = it },
+                    label = { Text("Optional merge message") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onMerge(method, message) }) { Text("Merge $method") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

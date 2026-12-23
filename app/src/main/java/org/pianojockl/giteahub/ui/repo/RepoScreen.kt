@@ -3,7 +3,12 @@
 package org.pianojockl.giteahub.ui.repo
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +51,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +61,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -62,6 +71,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +82,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,7 +109,11 @@ import org.pianojockl.giteahub.ui.components.LinkMenuCopyItem
 import org.pianojockl.giteahub.ui.components.LoadingBox
 import org.pianojockl.giteahub.ui.components.SortMenuButton
 import org.pianojockl.giteahub.ui.markdown.MarkdownView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.pianojockl.giteahub.ui.relativeTime
+import java.io.OutputStream
 import kotlinx.coroutines.launch
 
 @Composable
@@ -138,6 +156,7 @@ fun RepoScreen(
     onDeleteBranch: (String) -> Unit,
     onClearBranchMessage: () -> Unit,
     loadImage: suspend (String) -> FilePayload,
+    saveArchive: suspend (OutputStream) -> Unit,
     onLoadDirectory: (String) -> Unit,
     onSelectTab: (Int) -> Unit,
     onOpenFile: (String) -> Unit,
@@ -162,6 +181,19 @@ fun RepoScreen(
     var showFinder by remember { mutableStateOf(false) }
     var showBranchManager by remember { mutableStateOf(false) }
     var authoringMenuOpen by remember { mutableStateOf(false) }
+    var localTab by rememberSaveable { mutableIntStateOf(tab) }
+    LaunchedEffect(Unit) { if (localTab != tab) onSelectTab(localTab) }
+    LaunchedEffect(tab) { if (localTab != tab) localTab = tab }
+    val pagerState = rememberPagerState(initialPage = localTab, pageCount = { 3 })
+    LaunchedEffect(localTab) { if (pagerState.currentPage != localTab) pagerState.scrollToPage(localTab) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            if (page != localTab) {
+                localTab = page
+                onSelectTab(page)
+            }
+        }
+    }
     val repoUrl = favorite?.let { f ->
         f.htmlUrl.ifBlank {
             if (f.kind == ForgeKind.GITHUB) {
@@ -173,7 +205,28 @@ fun RepoScreen(
     }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = tab == 0 && path.isNotBlank()) { onGoUp() }
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val saveZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val out = context.contentResolver.openOutputStream(uri)
+                            ?: error("Could not open the chosen file.")
+                        out.use { saveArchive(it) }
+                    }
+                }
+                snackbarHostState.showSnackbar(
+                    result.fold(
+                        { "ZIP archive saved." },
+                        { "Could not save ZIP: ${it.message ?: "unknown error"}" },
+                    ),
+                )
+            }
+        }
+    }
+    BackHandler(enabled = localTab == 0 && path.isNotBlank()) { onGoUp() }
 
     if (showRefPicker) {
         RefPickerDialog(
@@ -233,6 +286,7 @@ fun RepoScreen(
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -257,10 +311,10 @@ fun RepoScreen(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
                 navigationIcon = {
-                    IconButton(onClick = { if (tab == 0 && path.isNotBlank()) onGoUp() else onBack() }) {
+                    IconButton(onClick = { if (localTab == 0 && path.isNotBlank()) onGoUp() else onBack() }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = if (tab == 0 && path.isNotBlank()) "Up one directory" else "Back",
+                            contentDescription = if (localTab == 0 && path.isNotBlank()) "Up one directory" else "Back",
                         )
                     }
                 },
@@ -287,6 +341,13 @@ fun RepoScreen(
                             expanded = authoringMenuOpen,
                             onDismissRequest = { authoringMenuOpen = false },
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("Download ZIP archive") },
+                                onClick = {
+                                    authoringMenuOpen = false
+                                    saveZipLauncher.launch("${favorite?.repo ?: "repository"}-${ref.replace('/', '_')}.zip")
+                                },
+                            )
                             DropdownMenuItem(text = { Text("Releases") }, onClick = { authoringMenuOpen = false; onOpenReleases() })
                             DropdownMenuItem(text = { Text("Issues") }, onClick = { authoringMenuOpen = false; onOpenIssues() })
                             DropdownMenuItem(text = { Text("Pull requests") }, onClick = { authoringMenuOpen = false; onOpenPullRequests() })
@@ -338,50 +399,37 @@ fun RepoScreen(
             onRefresh = onRefresh,
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "header") {
-                RepoHeader(
-                    favorite = favorite,
-                    ref = ref,
-                    details = repositoryDetails,
-                    languages = languages,
-                    onChooseRef = {
-                        onLoadRefs()
-                        showRefPicker = true
-                    },
-                )
-            }
-            item(key = "tabs") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FilterChip(
-                        selected = tab == 0,
-                        onClick = { onSelectTab(0) },
-                        label = { Text("Files") },
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    RepoHeader(
+                        favorite = favorite,
+                        ref = ref,
+                        details = repositoryDetails,
+                        languages = languages,
+                        onChooseRef = {
+                            onLoadRefs()
+                            showRefPicker = true
+                        },
                     )
-                    FilterChip(
-                        selected = tab == 1,
-                        onClick = { onSelectTab(1) },
-                        label = { Text("README") },
-                    )
-                    FilterChip(
-                        selected = tab == 2,
-                        onClick = { onSelectTab(2) },
-                        label = { Text("History") },
-                    )
+                    Spacer(Modifier.height(8.dp))
+                    PrimaryTabRow(
+                        selectedTabIndex = localTab,
+                        containerColor = MaterialTheme.colorScheme.background,
+                    ) {
+                        listOf("Files", "README", "History").forEachIndexed { index, label ->
+                            Tab(
+                                selected = localTab == index,
+                                onClick = {
+                                    localTab = index
+                                    onSelectTab(index)
+                                },
+                                text = { Text(label) },
+                            )
+                        }
+                    }
                 }
-            }
-            if (tab == 0) {
                 if (dataOrigin == DataOrigin.SNAPSHOT || dataOrigin == DataOrigin.STALE_CACHE) {
-                    item(key = "origin") {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                         InfoBanner(
                             if (dataOrigin == DataOrigin.SNAPSHOT) {
                                 "Offline copy — showing the downloaded snapshot."
@@ -391,131 +439,158 @@ fun RepoScreen(
                         )
                     }
                 }
-                item(key = "sort") {
-                    SortControls(
-                        field = sortField,
-                        direction = sortDirection,
-                        datesLoading = datesLoading,
-                        datesError = datesError,
-                        onFieldChange = onSortFieldChange,
-                        onDirectionChange = onSortDirectionChange,
-                    )
-                }
-                if (path.isNotBlank()) {
-                    item(key = "breadcrumb") {
-                        Breadcrumbs(favorite, path, onLoadDirectory)
-                    }
-                }
-                if (loading) {
-                    item(key = "loading") {
-                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                    }
-                }
-                if (error != null) {
-                    item(key = "error") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ErrorBanner(error)
-                            TextButton(onClick = onRefresh) { Text("Try again") }
-                        }
-                    }
-                } else if (!loading && entries.isEmpty()) {
-                    item(key = "empty") {
-                        EmptyState(
-                            title = if (path.isBlank()) "This repository is empty" else "This directory is empty",
-                            body = "There are no files to show at this revision.",
-                        )
-                    }
-                }
-                items(entries, key = { it.path }) { entry ->
-                    EntryRow(
-                        entry = entry,
-                        sortField = sortField,
-                        datesLoading = datesLoading,
-                        modifiedAt = if (sortField == FileSortField.LAST_MODIFIED) entry.lastModifiedAt else null,
-                        onClick = {
-                            when {
-                                entry.isDirectory -> onLoadDirectory(entry.path)
-                                FileTypes.isPdf(entry.path) -> onOpenPdf(entry.path)
-                                else -> onOpenFile(entry.path)
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                ) { page ->
+                    when (page) {
+                        0 -> LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            item(key = "sort") {
+                                SortControls(
+                                    field = sortField,
+                                    direction = sortDirection,
+                                    datesLoading = datesLoading,
+                                    datesError = datesError,
+                                    onFieldChange = onSortFieldChange,
+                                    onDirectionChange = onSortDirectionChange,
+                                )
                             }
-                        },
-                    )
-                }
-            } else if (tab == 1) {
-                item(key = "readme") {
-                    ReadmePane(
-                        readme = readme,
-                        loadImage = loadImage,
-                        onOpenFile = onOpenFile,
-                        onRetry = onRefresh,
-                        onScrollToOffset = { y ->
-                            scope.launch { listState.animateScrollToItem(2, y) }
-                        },
-                    )
-                }
-            } else {
-                if (commitsLoading) {
-                    item(key = "commits-loading") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
+                            if (path.isNotBlank()) {
+                                item(key = "breadcrumb") {
+                                    Breadcrumbs(favorite, path, onLoadDirectory)
+                                }
+                            }
+                            if (loading) {
+                                item(key = "loading") {
+                                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                                }
+                            }
+                            if (error != null) {
+                                item(key = "error") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        ErrorBanner(error)
+                                        TextButton(onClick = onRefresh) { Text("Try again") }
+                                    }
+                                }
+                            } else if (!loading && entries.isEmpty()) {
+                                item(key = "empty") {
+                                    EmptyState(
+                                        title = if (path.isBlank()) "This repository is empty" else "This directory is empty",
+                                        body = "There are no files to show at this revision.",
+                                    )
+                                }
+                            }
+                            items(entries, key = { it.path }) { entry ->
+                                EntryRow(
+                                    entry = entry,
+                                    sortField = sortField,
+                                    datesLoading = datesLoading,
+                                    modifiedAt = if (sortField == FileSortField.LAST_MODIFIED) entry.lastModifiedAt else null,
+                                    onClick = {
+                                        when {
+                                            entry.isDirectory -> onLoadDirectory(entry.path)
+                                            FileTypes.isPdf(entry.path) -> onOpenPdf(entry.path)
+                                            else -> onOpenFile(entry.path)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+
+                        1 -> {
+                            val readmeScroll = rememberScrollState()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(readmeScroll)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            ) {
+                                ReadmePane(
+                                    readme = readme,
+                                    loadImage = loadImage,
+                                    onOpenFile = onOpenFile,
+                                    onRetry = onRefresh,
+                                    onScrollToOffset = { y ->
+                                        scope.launch { readmeScroll.animateScrollTo(y.coerceAtLeast(0)) }
+                                    },
+                                )
+                            }
+                        }
+
+                        else -> LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text("Loading commits on $ref…")
+                            if (commitsLoading) {
+                                item(key = "commits-loading") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Loading commits on $ref…")
+                                    }
+                                }
+                            }
+                            if (commitsError != null && commits.isEmpty()) {
+                                item(key = "commits-error") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        ErrorBanner(commitsError)
+                                        TextButton(onClick = onRetryCommits) { Text("Try again") }
+                                    }
+                                }
+                            } else if (!commitsLoading && commits.isEmpty() && commitsError == null) {
+                                item(key = "commits-empty") {
+                                    EmptyState(
+                                        title = "No commits found",
+                                        body = "This revision has no commit history that the account can read.",
+                                    )
+                                }
+                            }
+                            items(commits, key = { it.sha }) { commit ->
+                                CommitRow(commit = commit, onClick = { onOpenCommit(commit.sha) })
+                            }
+                            if (commitsError != null && commits.isNotEmpty()) {
+                                item(key = "commits-more-error") {
+                                    Text(
+                                        commitsError,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                            if (commitsLoadingMore) {
+                                item(key = "commits-loading-more") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("Loading more commits…")
+                                    }
+                                }
+                            } else if (hasMoreCommits) {
+                                item(key = "commits-more") {
+                                    TextButton(
+                                        onClick = onLoadMoreCommits,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) { Text("Load more commits") }
+                                }
+                            }
                         }
-                    }
-                }
-                if (commitsError != null && commits.isEmpty()) {
-                    item(key = "commits-error") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ErrorBanner(commitsError)
-                            TextButton(onClick = onRetryCommits) { Text("Try again") }
-                        }
-                    }
-                } else if (!commitsLoading && commits.isEmpty() && commitsError == null) {
-                    item(key = "commits-empty") {
-                        EmptyState(
-                            title = "No commits found",
-                            body = "This revision has no commit history that the account can read.",
-                        )
-                    }
-                }
-                items(commits, key = { it.sha }) { commit ->
-                    CommitRow(commit = commit, onClick = { onOpenCommit(commit.sha) })
-                }
-                if (commitsError != null && commits.isNotEmpty()) {
-                    item(key = "commits-more-error") {
-                        Text(
-                            commitsError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-                if (commitsLoadingMore) {
-                    item(key = "commits-loading-more") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Text("Loading more commits…")
-                        }
-                    }
-                } else if (hasMoreCommits) {
-                    item(key = "commits-more") {
-                        TextButton(
-                            onClick = onLoadMoreCommits,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Load more commits") }
                     }
                 }
             }
-        }
         }
     }
 }

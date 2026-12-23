@@ -148,6 +148,13 @@ class RepositoryStore(
         }
 
     /** Re-inserts a just-removed favorite (used by the Undo snackbar). */
+    /** Resolves a repository URL to a local favorite when one exists. */
+    suspend fun findFavoriteByUrl(input: String): Favorite? = withContext(Dispatchers.IO) {
+        val parsed = runCatching { RepoUrlParser.parse(input, null) }.getOrNull() ?: return@withContext null
+        val key = repoKey(parsed.kind, parsed.serverUrl, parsed.owner, parsed.repo)
+        favoriteDao.getByKey(key)?.toFavorite()
+    }
+
     suspend fun restoreFavorite(favorite: Favorite): Result<Favorite> = withContext(Dispatchers.IO) {
         runCatching {
             val key = repoKey(favorite.kind, favorite.serverUrl, favorite.owner, favorite.repo)

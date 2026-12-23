@@ -75,10 +75,11 @@ fun AddFavoriteScreen(
     onAdded: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    initialUrl: String = "",
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var accountId by remember { mutableStateOf<Long?>(null) }
-    var url by remember { mutableStateOf("") }
+    var url by remember(initialUrl) { mutableStateOf(initialUrl) }
     var listSource by remember { mutableStateOf(AccountListSource.ACCOUNT) }
     var loadedKey by remember { mutableStateOf<Pair<Long, AccountListSource>?>(null) }
 

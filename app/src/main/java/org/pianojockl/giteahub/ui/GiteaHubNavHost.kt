@@ -1,18 +1,39 @@
 package org.pianojockl.giteahub.ui
 
 import android.util.Base64
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import org.pianojockl.giteahub.AppContainer
@@ -68,7 +89,7 @@ private const val ROUTE_ISSUE = "issue/{favoriteId}/{number}"
 private const val ROUTE_PULLS = "pulls/{favoriteId}"
 private const val ROUTE_PULL = "pull/{favoriteId}/{number}"
 private const val ROUTE_REPO_SETTINGS = "reposettings/{favoriteId}"
-private const val ROUTE_ADD = "add"
+private const val ROUTE_ADD = "add?url={urlToken}"
 private const val ROUTE_ACCOUNTS = "accounts"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_OFFLINE = "offline"
@@ -86,10 +107,14 @@ private const val ARG_SHA = "sha"
 private const val ARG_NUMBER = "number"
 private const val ARG_ACCOUNT_ID = "accountId"
 private const val ARG_ACCOUNT_MODE = "accountMode"
+private const val ARG_URL_TOKEN = "urlToken"
 private const val FILE_EDITED_SIGNAL = "file_edited"
 private const val REPO_CHANGED_SIGNAL = "repo_changed"
 
 private fun repoRoute(favoriteId: Long): String = "repo/$favoriteId"
+
+private fun addRoute(url: String? = null): String =
+    if (url.isNullOrBlank()) "add" else "add?url=${encodeToken(url)}"
 
 private fun browseRoute(accountId: Long? = null, accountMode: Boolean = false): String =
     "browse?accountId=${accountId ?: -1L}&accountMode=$accountMode"
@@ -128,10 +153,86 @@ private fun decodeToken(token: String): String = runCatching {
     )
 }.getOrDefault("")
 
-@Composable
-fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
-    val navController = rememberNavController()
+private data class TopLevelDestination(val route: String, val label: String, val icon: ImageVector)
 
+private val TOP_LEVEL_DESTINATIONS = listOf(
+    TopLevelDestination(ROUTE_DASHBOARD, "Dashboard", Icons.Filled.Home),
+    TopLevelDestination(ROUTE_FAVORITES, "Favorites", Icons.Filled.MenuBook),
+    TopLevelDestination(ROUTE_BROWSE, "Explore", Icons.Filled.Explore),
+    TopLevelDestination(ROUTE_OFFLINE, "Offline", Icons.Filled.CloudDownload),
+    TopLevelDestination(ROUTE_SETTINGS, "Settings", Icons.Filled.Settings),
+)
+
+@Composable
+fun GiteaHubNavHost(
+    container: AppContainer,
+    deepLink: String? = null,
+    onDeepLinkHandled: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    LaunchedEffect(deepLink) {
+        val link = deepLink ?: return@LaunchedEffect
+        onDeepLinkHandled()
+        val favorite = container.repositories.findFavoriteByUrl(link)
+        if (favorite != null) navController.navigate(repoRoute(favorite.id))
+        else navController.navigate(addRoute(link))
+    }
+    val currentRoute = backStackEntry?.destination?.route
+    val showTopLevel = TOP_LEVEL_DESTINATIONS.any { it.route == currentRoute }
+    val openTopLevel: (String) -> Unit = { route ->
+        val target = if (route == ROUTE_BROWSE) browseRoute() else route
+        navController.navigate(target) {
+            popUpTo(navController.graph.startDestinationId) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val wide = maxWidth >= 840.dp
+        if (wide) {
+            Row(Modifier.fillMaxSize()) {
+                if (showTopLevel) {
+                    NavigationRail {
+                        TOP_LEVEL_DESTINATIONS.forEach { destination ->
+                            NavigationRailItem(
+                                selected = currentRoute == destination.route,
+                                onClick = { openTopLevel(destination.route) },
+                                icon = { Icon(destination.icon, contentDescription = destination.label) },
+                                label = { Text(destination.label) },
+                            )
+                        }
+                    }
+                }
+                AppNavGraph(navController, container, Modifier.weight(1f).fillMaxSize())
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                AppNavGraph(navController, container, Modifier.weight(1f).fillMaxSize())
+                if (showTopLevel) {
+                    NavigationBar {
+                        TOP_LEVEL_DESTINATIONS.forEach { destination ->
+                            NavigationBarItem(
+                                selected = currentRoute == destination.route,
+                                onClick = { openTopLevel(destination.route) },
+                                icon = { Icon(destination.icon, contentDescription = destination.label) },
+                                label = { Text(destination.label) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppNavGraph(
+    navController: NavHostController,
+    container: AppContainer,
+    modifier: Modifier = Modifier,
+) {
     NavHost(
         navController = navController,
         startDestination = ROUTE_DASHBOARD,
@@ -211,7 +312,7 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onSortDirectionChange = viewModel::setSortDirection,
                 onRefreshStale = viewModel::refreshIfStale,
                 onRefresh = viewModel::refresh,
-                onAdd = { navController.navigate(ROUTE_ADD) },
+                onAdd = { navController.navigate(addRoute()) },
                 onOpen = { navController.navigate(repoRoute(it.id)) },
                 onRemove = viewModel::remove,
                 onUndoRemove = viewModel::undoRemove,
@@ -234,7 +335,13 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             )
         }
 
-        composable(ROUTE_ADD) {
+        composable(
+            route = ROUTE_ADD,
+            arguments = listOf(
+                navArgument(ARG_URL_TOKEN) { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { entry ->
+            val initialUrl = decodeToken(entry.arguments?.getString(ARG_URL_TOKEN).orEmpty())
             val factory = remember(container) {
                 viewModelFactory {
                     initializer { AddFavoriteViewModel(container.repositories, container.accounts) }
@@ -270,6 +377,7 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onClearCandidateMessage = viewModel::clearCandidateMessage,
                 onAdded = { navController.popBackStack() },
                 onBack = { navController.popBackStack() },
+                initialUrl = initialUrl,
             )
         }
 
@@ -445,6 +553,11 @@ fun GiteaHubNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onDeleteBranch = viewModel::deleteBranch,
                 onClearBranchMessage = viewModel::clearBranchMessage,
                 loadImage = { p -> container.repositories.readFile(favoriteId, p, ref) },
+                saveArchive = { out ->
+                    container.repositories.streamArchive(favoriteId, ref) { input ->
+                        input.copyTo(out, 64 * 1024)
+                    }
+                },
                 onLoadDirectory = viewModel::loadDirectory,
                 onSelectTab = viewModel::selectTab,
                 onOpenFile = { p ->

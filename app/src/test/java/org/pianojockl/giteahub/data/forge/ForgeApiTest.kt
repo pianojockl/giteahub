@@ -711,7 +711,7 @@ class ForgeApiTest {
             val api = GiteaApi(client, server.url("/").toString().trimEnd('/'), "gtok")
             val giteaRef = ref.copy(kind = ForgeKind.GITEA, serverUrl = server.url("/").toString().trimEnd('/'))
             val notifications = api.listNotifications()
-            assertEquals("PR", notifications.single().type)
+            assertEquals("Pull", notifications.single().type)
             assertEquals("https://gitea/owner/repo/pulls/2", notifications.single().htmlUrl)
             api.markNotificationRead("7")
             api.markAllNotificationsRead()

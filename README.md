@@ -19,15 +19,24 @@ Planned work (UI improvements, new features, technical debt) is tracked in
 - [x] **Repository browser:** browse My repositories, Starred, Watched and Most visited sources for each account, with search/topic/archived/template filters, Add favorite, Star/Unstar, Watch/Unwatch, Fork and Create repository actions; Gitea/Forgejo admins can also adopt unadopted repositories
 - [x] **Repository settings:** edit name, description, private/archived flags, feature toggles (issues/wiki/pull requests), default branch and topics; list/add/remove collaborators; list stargazers/watchers/forks; transfer ownership; delete the repository (with confirmation)
 - [x] **Richer repository metadata:** archived/fork/private/template badges, topics, star/fork/watcher/open-issue counts and language percentages on the repository header
-- [x] **Read-only Issues:** list open/closed/all issues with comments and issue detail
-- [x] **Read-only Pull requests:** list open/closed/all PRs, view PR details, commits and the full file diff with syntax-coloured additions/removals (creating PRs is supported separately)
-- [x] **Releases:** read-only release list with notes and source ZIP/TAR and asset links opened in the browser
-- [x] **Commit status:** commit detail shows the forge's combined check state and individual contexts
+- [x] **Interactive Issues & Pull requests:** comment in Markdown, create issues, close/reopen issues and PRs, merge PRs (merge/squash/rebase) with confirmation; comments and merge/state actions require the opt-in write token
+- [x] **Issues:** open/closed/all issue lists with pagination (auto-loads near the end), labels, Markdown body and comments, and a detail view
+- [x] **Pull requests:** open/closed/all PR lists with pagination, PR detail with commits, Markdown body/comments, check statuses and the full file diff
+- [x] **Markdown rendering** for issue/PR bodies, comments and release notes (tables, task lists, code blocks, links) while keeping HTML/scripts disabled
+- [x] **Avatars:** user and organization avatars with offline letter fallbacks in Explore, collaborators, social lists, issues, PRs and releases
+- [x] **Releases:** release list (paginated) with Markdown notes, author avatars and source ZIP/TAR and asset links opened in the browser
+- [x] **Commit status:** commit detail and PR detail show the forge's combined check state and individual contexts; check entries with a target URL open in the browser
+- [x] **Undo removal:** removing a favorite shows an Undo action to restore it
+- [x] **Offline/stale banner:** the repository screen tells you when a listing came from an offline snapshot or a stale cache
+- [x] **Pull-to-refresh** on Dashboard, Favorites, repository files, Issues, Pull requests and Releases
+- [x] **Searchable branch/tag picker:** a bottom sheet with search over branches and tags (and 48dp rows) instead of a long unsearchable list
+- [x] **Real repository feature toggles:** Issues/Wiki/Pull-request switches in Repository settings reflect and save the forge's actual values
+- [x] **Shared chunked diff card:** commit and PR diffs share one component and render large patches in bounded text chunks
 - [x] **Searchable, filterable, sortable favorites:** free-text search, forge and owner filters, and sorting by **last modified**, **name**, **size**, **stars** or **forks**, in ascending or descending order; the choice is remembered
 - [x] Favorites ranked by the latest default-branch commit, with cached timestamps and an approximate metadata fallback
 - [x] File browser with sorting by **name**, **size** or **last modified**, in ascending or descending order (folders stay first; the choice is remembered)
 - [x] **Find file:** repository-wide quick search backed by a cached recursive tree (with an offline snapshot fallback)
-- [x] Branch and tag picker for browsing, READMEs, files, downloads, history and snapshots
+- [x] Branch and tag picker (searchable bottom sheet) for browsing, READMEs, files, downloads, history and snapshots
 - [x] Native Markdown reading with tables, task lists, code blocks and authenticated images
 - [x] Markdown heading anchors: table-of-contents and other same-document links scroll to the matching heading
 - [x] Source-code viewer with line numbers, syntax highlighting and wrap toggle

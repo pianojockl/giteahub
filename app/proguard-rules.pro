@@ -6,3 +6,9 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Markwon's optional SVG/GIF decoders reference libraries that are not bundled.
+-dontwarn io.noties.markwon.image.svg.**
+-dontwarn io.noties.markwon.image.gif.**
+-dontwarn com.caverock.androidsvg.**
+-dontwarn pl.droidsonroids.gif.**

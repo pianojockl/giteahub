@@ -47,29 +47,44 @@ jobs:
           key: debug-keystore-v1
 
       - name: Build, test and lint
-        run: ./gradlew assembleDebug testDebugUnitTest lintDebug
+        run: ./gradlew assembleRelease testDebugUnitTest lintDebug --stacktrace
 
-      # Versioned file name so downloaded APKs can never be mixed up.
-      - name: Collect APK
+      # Versioned file names so downloaded APKs can never be mixed up.
+      - name: Collect APK and mapping
         run: |
           version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/giteahub-${version}-debug.apk"
-          echo "APK: giteahub-${version}-debug.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/giteahub-${version}.apk"
+          cp app/build/outputs/apk/release/app-release.apk dist/giteahub.apk
+          gzip -c app/build/outputs/mapping/release/mapping.txt > dist/mapping.txt.gz
+          echo "APK: giteahub-${version}.apk"
 
-      - name: Upload APK
+      - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: giteahub-debug
-          path: dist/*.apk
+          name: giteahub-apk
+          path: dist/*
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish release
+      - name: Publish rolling minified build
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest dist/giteahub.apk "dist/giteahub-${version}.apk" dist/mapping.txt.gz \
+            --title "Continuous build" \
+            --notes "Automatischer minifizierter Release-Build von main (${GITHUB_SHA}, Version ${version}). Nur zum Testen; Mapping liegt bei." \
+            --prerelease
+
+      - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.apk \
+          version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          gh release create "$GITHUB_REF_NAME" "dist/giteahub-${version}.apk" dist/mapping.txt.gz \
             --title "GiteaHub $GITHUB_REF_NAME" \
             --generate-notes

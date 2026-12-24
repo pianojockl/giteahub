@@ -132,25 +132,39 @@ Editing is **off by default**. Add an optional **write token** when creating an 
 - Tokens are entered manually. Browser OAuth is not implemented yet.
 - The selected branch or tag is remembered while you stay in a repository's navigation stack; returning later starts on the default branch again.
 
+## APK herunterladen
+
+Nach jedem grünen Build auf `main` wird ein minifizierter Release-Build
+(R8 + Resource-Shrinking) als Rolling Release `latest` aktualisiert:
+
+**[giteahub.apk herunterladen](https://github.com/pianojockl/giteahub/releases/download/latest/giteahub.apk)**
+
+- Signiert mit dem CI-Debug-Keystore, damit Test-APKs über bestehende
+  Installationen aktualisieren.
+- `giteahub-<version>.apk` und `mapping.txt.gz` liegen ebenfalls im Release.
+- Installation: Datei aufs Gerät kopieren und öffnen, oder
+  `adb install -r giteahub.apk`.
+
 ## Building
 
 The Android SDK is **not** required on the development machine. GitHub Actions builds and
 tests every push (JDK 21, Android SDK 37.2):
 
 ```sh
-./gradlew assembleDebug testDebugUnitTest lintDebug
+./gradlew assembleRelease testDebugUnitTest lintDebug
 ```
 
-Every successful run uploads a versioned APK as the `giteahub-debug` workflow artifact.
-Tags named `v*` also publish a GitHub Release. The debug signing key is cached in CI, so
-new builds install over older ones with `adb install -r`.
+Every successful run uploads `giteahub-<version>.apk`, `giteahub.apk` and `mapping.txt.gz`
+as the `giteahub-apk` workflow artifact and updates the rolling `latest` release on
+`main`. Tags named `v*` also publish a versioned GitHub Release. The signing key is
+cached in CI, so new builds install over older ones with `adb install -r`.
 
-Latest APK: [v0.9.0](https://github.com/pianojockl/giteahub/releases/latest), or download
-`giteahub-0.9.0-debug.apk` from the releases page and open it on the phone. With `gh`:
+Latest APK: [giteahub.apk](https://github.com/pianojockl/giteahub/releases/download/latest/giteahub.apk).
+With `gh`:
 
 ```sh
-gh release download v0.9.0 --repo pianojockl/giteahub --pattern '*.apk'
-adb install -r giteahub-0.9.0-debug.apk
+gh release download latest --repo pianojockl/giteahub --pattern 'giteahub.apk'
+adb install -r giteahub.apk
 ```
 
 Requires Android 8.0 (API 26) or newer; compiled and targeted against Android 17 (API 37).

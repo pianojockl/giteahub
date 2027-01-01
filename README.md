@@ -10,7 +10,7 @@ Built with Kotlin and Jetpack Compose, in the Catppuccin colour palette.
 Planned work (UI improvements, new features, technical debt) is tracked in
 [ROADMAP.md](ROADMAP.md).
 
-## Features (0.9.0)
+## Features (0.9.1)
 
 - [x] Local favorites from GitHub and self-hosted Gitea/Forgejo, added by URL
 - [x] Browse an account's own/collaborator/organization repositories and its starred repositories, then add any of them to favorites
@@ -25,7 +25,7 @@ Planned work (UI improvements, new features, technical debt) is tracked in
 - [x] **User & organization profiles:** open profiles from Explore with avatar, bio, facts, counts, paginated repository list and Add favorite / Open actions
 - [x] **In-app release asset downloads:** stream release assets to a document-picker location (works for private repos with the account token)
 - [x] **Branch ZIP downloads:** download the current branch/tag archive as a ZIP from the repository overflow menu
-- [x] **GitHub deep links:** opening a github.com repository URL routes to the favorite if known, otherwise pre-fills Add repository
+- [x] **GitHub deep links & share target:** github.com/www.github.com links open the favorite directly (repository, issue, pull request, commit, file or releases) or pre-fill Add repository; URLs shared from any app (including self-hosted Gitea/Forgejo links) open GiteaHub via the Android share sheet
 - [x] **Star/watch truth:** repository browser probes actual starred/watched state per visible card and updates after actions
 - [x] **Comment pagination:** load more comments in issue and PR details (50 per page)
 - [x] **Collapsible large diffs:** diffs over 160 lines collapse with a Show full diff toggle
@@ -89,7 +89,7 @@ Planned work (UI improvements, new features, technical debt) is tracked in
 | Last-commit dates per path (for **Last modified** sorting) | Until refreshed | Persisted across restarts and never expires on a timer. Cached dates keep sorting until replacement dates have been loaded; only uncached paths or an explicit refresh fetch new dates, and failures keep the old dates. |
 | Recursive file trees (for **Find file**) | 10 minutes | Cached persistently with offline snapshot fallback. |
 | Directory listings | 10 minutes | Stale data is a fallback on network/rate-limit/server errors. |
-| File bytes (README, Markdown, source, images) | 30 minutes | Shared 64 MB LRU cache; stale data is used on network failures. |
+| File bytes (README, Markdown, source, images) | 30 minutes | Shared 64 MB LRU cache stored on the filesystem with metadata in Room; stale data is used on network failures. Large files no longer hit SQLite's 2 MB CursorWindow limit. |
 | Commit history pages | 10 minutes | Prefetched for snapshots; stale pages work offline. |
 | Commit details/diffs | Indefinite (immutable per SHA) | Cached when viewed. |
 | Local edit drafts | Until committed/discarded | Stored per favorite, branch and path. |
@@ -121,7 +121,7 @@ Editing is **off by default**. Add an optional **write token** when creating an 
 - Editing supports existing UTF-8 text files up to 512 KB. New files can be text up to 512 KB or uploaded binary files up to 2 MB; binary files cannot be edited, renamed or downloaded in-app afterwards (view/share/download existing binaries as before). Renaming is not implemented. Protected branches and server-side rules still apply.
 - Inline code-review comments on diff lines, review approval/request-changes flows, labels/milestones/assignees editing, editing existing issue/PR text, and issue/PR deletion are not implemented yet. Releases remain read-only (asset downloads are supported); all issue/PR write actions use the opt-in write token.
 - Comment-on-comment threading is shown as a flat list (the forge's parent relationship is not represented yet). Comment pagination loads 50 at a time via Load more.
-- Deep links cover github.com; arbitrary self-hosted Gitea/Forgejo hosts still need Add repository. Notification taps open the matching favorite repository when available, otherwise the browser (not the exact issue/PR screen yet).
+- Deep links cover github.com and www.github.com; arbitrary self-hosted Gitea/Forgejo hosts use the Android share sheet (Share → GiteaHub) or Add repository. Notification taps open the matching favorite repository when available, otherwise the browser (not the exact issue/PR screen yet).
 - Wide screens get a navigation rail, but full two-pane tablet list-detail layouts are not implemented yet. UI strings remain mostly hardcoded in Kotlin; localization groundwork is still open.
 - Explore and repository browsing require a connected account with a read token; public unauthenticated search is not supported yet. Starred/Watched lists and star/watch toggles are best-effort and depend on the forge's API permissions.
 - File-scoped history is fetched live and is not cached for offline use.

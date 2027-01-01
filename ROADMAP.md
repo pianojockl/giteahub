@@ -34,6 +34,11 @@ and the interactive half of Issues/PRs is still missing.
   profiles from Explore with paginated repos and favorite/open), Epic D (in-app release
   asset downloads streaming to a document picker).
 
+### v0.9.1 hotfix (2026-01-02)
+
+- Deep links fixed: `onDeepLinkHandled()` no longer cancels the suspend lookup before navigation; links route into repo/issue/PR/file/commit/releases screens. Added `www.github.com`, Android share-target (`ACTION_SEND`) for arbitrary Gitea/Forgejo URLs, and rotation-safe link consumption.
+- File cache moved from SQLite BLOBs to filesystem files with metadata in Room (DB v5 migration drops the old regenerable `file_cache` table), fixing "Row too big to fit into CursorWindow" for files over ~2 MB. Cache manager clears the filesystem cache too.
+
 ### Still open after v0.9.0
 
 - Item 17 (string resources/localization) and the two-pane list-detail part of item 20

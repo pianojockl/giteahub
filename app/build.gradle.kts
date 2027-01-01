@@ -17,8 +17,8 @@ android {
         applicationId = "org.pianojockl.giteahub"
         minSdk = 26
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.9.0"
+        versionCode = 12
+        versionName = "0.9.1"
     }
 
     buildTypes {

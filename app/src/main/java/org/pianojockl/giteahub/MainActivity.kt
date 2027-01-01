@@ -57,8 +57,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // Only consume the launch link once; rotations/theme changes must not re-open it.
-        if (savedInstanceState == null) pendingLink.value = sharedLinkFrom(intent)
+        pendingLink.value = sharedLinkFrom(intent)
     }
 
     private fun sharedLinkFrom(intent: Intent?): String? = when (intent?.action) {

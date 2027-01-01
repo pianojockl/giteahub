@@ -10,7 +10,7 @@ Built with Kotlin and Jetpack Compose, in the Catppuccin colour palette.
 Planned work (UI improvements, new features, technical debt) is tracked in
 [ROADMAP.md](ROADMAP.md).
 
-## Features (0.9.1)
+## Features (1.0.0)
 
 - [x] Local favorites from GitHub and self-hosted Gitea/Forgejo, added by URL
 - [x] Browse an account's own/collaborator/organization repositories and its starred repositories, then add any of them to favorites
@@ -19,6 +19,11 @@ Planned work (UI improvements, new features, technical debt) is tracked in
 - [x] **Repository browser:** browse My repositories, Starred, Watched and Most visited sources for each account, with search/topic/archived/template filters, Add favorite, Star/Unstar, Watch/Unwatch, Fork and Create repository actions; Gitea/Forgejo admins can also adopt unadopted repositories
 - [x] **Repository settings:** edit name, description, private/archived flags, feature toggles (issues/wiki/pull requests), default branch and topics; list/add/remove collaborators; list stargazers/watchers/forks; transfer ownership; delete the repository (with confirmation)
 - [x] **Richer repository metadata:** archived/fork/private/template badges, topics, star/fork/watcher/open-issue counts and language percentages on the repository header
+- [x] **Image viewer zoom & pan:** pinch to zoom, drag to pan, double-tap to toggle zoom, and Reset zoom in the image preview
+- [x] **Material You option:** on Android 12+ Settings can use system dynamic colours instead of the Catppuccin palette
+- [x] **UI polish:** debounced live Explore search with keyboard Search action, Snackbar notices in Settings, retry-capable error banners, shared Markdown image client, offline copy commit age, and dead-code cleanup
+- [x] **Tests:** data/parser/adapter tests plus ViewModel tests (Issues, Notifications, Profiles), Robolectric Compose component tests and VisitStore/Room-compatible filesystem cache tests
+- [x] **Minified release builds:** CI builds a minified/shrunk release APK with R8, publishes versioned and rolling `latest` APKs plus `mapping.txt.gz`
 - [x] **Adaptive navigation:** bottom navigation on phones, navigation rail on wide screens (Dashboard, Favorites, Explore, Offline, Settings)
 - [x] **Swipeable repository tabs:** Files / README / History use real tabs with horizontal swipe (selected tab survives configuration changes)
 - [x] **Notifications:** per-account notification list with unread filter, pull-to-refresh, mark read, mark all read, type icons and tap-to-open (matching favorite repository or browser)
@@ -122,7 +127,7 @@ Editing is **off by default**. Add an optional **write token** when creating an 
 - Inline code-review comments on diff lines, review approval/request-changes flows, labels/milestones/assignees editing, editing existing issue/PR text, and issue/PR deletion are not implemented yet. Releases remain read-only (asset downloads are supported); all issue/PR write actions use the opt-in write token.
 - Comment-on-comment threading is shown as a flat list (the forge's parent relationship is not represented yet). Comment pagination loads 50 at a time via Load more.
 - Deep links cover github.com and www.github.com; arbitrary self-hosted Gitea/Forgejo hosts use the Android share sheet (Share → GiteaHub) or Add repository. Notification taps open the matching favorite repository when available, otherwise the browser (not the exact issue/PR screen yet).
-- Wide screens get a navigation rail, but full two-pane tablet list-detail layouts are not implemented yet. UI strings remain mostly hardcoded in Kotlin; localization groundwork is still open.
+- Wide screens get a navigation rail, but full two-pane tablet list-detail layouts are not implemented yet. UI strings remain mostly hardcoded in Kotlin; localization groundwork is still open. Material You colours require Android 12+; older devices keep the Catppuccin palette.
 - Explore and repository browsing require a connected account with a read token; public unauthenticated search is not supported yet. Starred/Watched lists and star/watch toggles are best-effort and depend on the forge's API permissions.
 - File-scoped history is fetched live and is not cached for offline use.
 - Backups exclude tokens, offline snapshots, cached files and account write tokens. Restored accounts without tokens show *Set token* in Accounts; existing favorites/accounts are kept when restoring (merge, not replace).

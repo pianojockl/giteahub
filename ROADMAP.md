@@ -39,6 +39,28 @@ and the interactive half of Issues/PRs is still missing.
 - Deep links fixed: `onDeepLinkHandled()` no longer cancels the suspend lookup before navigation; links route into repo/issue/PR/file/commit/releases screens. Added `www.github.com`, Android share-target (`ACTION_SEND`) for arbitrary Gitea/Forgejo URLs, and rotation-safe link consumption.
 - File cache moved from SQLite BLOBs to filesystem files with metadata in Room (DB v5 migration drops the old regenerable `file_cache` table), fixing "Row too big to fit into CursorWindow" for files over ~2 MB. Cache manager clears the filesystem cache too.
 
+### v1.0.0 "Polish & platform" (2026-01-02, target 1.0.0)
+
+- UI/UX polish: pinch-zoom/pan/double-tap image viewer; Material You dynamic
+  colour option (Android 12+); shared Markdown OkHttp client; debounced Explore
+  search with IME Search; ErrorBanner retry slot; Settings Snackbar instead of
+  Toast; offline snapshot commit age; Dashboard/favorite card polish; removal of
+  dead components (`RoundedIcon`, `ScreenPadding`, unused BrowseViewModel method).
+- Quality: `IssuesRepository`/`NotificationsRepository`/`ProfileRepository`
+  gateways plus ViewModel tests for Issues (pagination/filter/create/detail/comment/
+  close), Notifications (mark read/all read/errors) and Profiles (pagination/add
+  favorite); Robolectric Compose tests for shared components; VisitStore test.
+- Release: minified R8 release build with resource shrinking, rolling `latest`
+  release and versioned tag releases including `mapping.txt.gz` (landed in
+  commits 6225339/910f1f1 and verified on v0.9.1/v1.0.0).
+- Deep-link and large-file hotfix from v0.9.1 verified.
+
+Still deferred: full string resources/localization (item 17), two-pane tablet
+list-detail layouts (item 20 remainder), full per-line virtualized diff
+(item 12 remainder), and the feature epics left for post-1.0 (inline review
+comments, wiki, OAuth device flow, tokenless Explore, multi-branch snapshots,
+release editing, rename/move, share-target upload).
+
 ### Still open after v0.9.0
 
 - Item 17 (string resources/localization) and the two-pane list-detail part of item 20

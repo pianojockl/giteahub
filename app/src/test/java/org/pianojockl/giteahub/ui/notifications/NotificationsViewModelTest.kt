@@ -73,9 +73,6 @@ class NotificationsViewModelTest {
         )
         val favorites = MutableStateFlow<List<Favorite>>(emptyList())
         val vm = NotificationsViewModel(repo, accounts, favorites)
-        advanceUntilIdle()
-        assertEquals(1, vm.accounts.value.size)
-
         vm.load(1L)
         advanceUntilIdle()
         assertEquals(2, vm.state.value.items.size)

@@ -3,7 +3,6 @@ package org.pianojockl.giteahub.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -21,11 +19,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,7 +55,11 @@ fun ForgeBadge(kind: ForgeKind, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ErrorBanner(message: String, modifier: Modifier = Modifier) {
+fun ErrorBanner(
+    message: String,
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
+) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -65,8 +67,8 @@ fun ErrorBanner(message: String, modifier: Modifier = Modifier) {
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.Top,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = Icons.Filled.ErrorOutline,
@@ -74,7 +76,10 @@ fun ErrorBanner(message: String, modifier: Modifier = Modifier) {
                 modifier = Modifier.size(19.dp),
             )
             Spacer(Modifier.width(9.dp))
-            Text(message, style = MaterialTheme.typography.bodyMedium)
+            Text(message, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            if (onRetry != null) {
+                TextButton(onClick = onRetry) { Text("Retry") }
+            }
         }
     }
 }
@@ -133,25 +138,3 @@ fun EmptyState(
         )
     }
 }
-
-@Composable
-fun RoundedIcon(
-    tint: Color = MaterialTheme.colorScheme.primary,
-    background: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .size(42.dp)
-            .clip(CircleShape)
-            .then(Modifier),
-        contentAlignment = Alignment.Center,
-    ) {
-        Surface(shape = CircleShape, color = background, contentColor = tint) {
-            Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { content() }
-        }
-    }
-}
-
-val ScreenPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)

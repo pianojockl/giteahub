@@ -40,6 +40,9 @@ import org.pianojockl.giteahub.data.markdown.MarkdownLinks
 import org.pianojockl.giteahub.data.model.FilePayload
 import java.io.ByteArrayInputStream
 
+/** One shared HTTP client for external Markdown images instead of one per MarkdownView. */
+private val markdownHttpClient: OkHttpClient by lazy { OkHttpClient() }
+
 /**
  * Renders untrusted repository Markdown in a TextView via Markwon. No WebView,
  * no JavaScript and no raw HTML are used.
@@ -79,7 +82,7 @@ fun MarkdownView(
                             ForgeImageSchemeHandler { path -> currentLoader(path).bytes },
                         )
                     }
-                    plugin.addSchemeHandler(OkHttpNetworkSchemeHandler.create(OkHttpClient()))
+                    plugin.addSchemeHandler(OkHttpNetworkSchemeHandler.create(markdownHttpClient))
                     plugin.placeholderProvider { ColorDrawable(AndroidColor.TRANSPARENT) }
                     plugin.errorHandler { _, _ ->
                         // Keep layout stable for broken images; the link text still explains context.

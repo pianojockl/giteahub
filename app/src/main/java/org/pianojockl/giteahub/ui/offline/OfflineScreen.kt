@@ -202,6 +202,7 @@ private fun OfflineFavoriteCard(
                             append("Branch/tag ")
                             append(snapshot.ref)
                             snapshot.commitSha?.takeIf { it.isNotBlank() }?.let { append(" · ${it.take(8)}") }
+                            snapshot.commitAt?.let { append(" · committed ${relativeTime(it)}") }
                             snapshot.downloadedAt?.let { append(" · downloaded ${relativeTime(it)}") }
                         },
                         style = MaterialTheme.typography.labelSmall,

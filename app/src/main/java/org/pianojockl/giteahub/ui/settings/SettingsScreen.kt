@@ -3,7 +3,7 @@
 package org.pianojockl.giteahub.ui.settings
 
 import android.net.Uri
-import android.widget.Toast
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -31,6 +31,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.pianojockl.giteahub.BuildConfig
@@ -54,8 +56,10 @@ import org.pianojockl.giteahub.data.settings.AppThemeMode
 fun SettingsScreen(
     themeMode: AppThemeMode,
     accent: AppAccent,
+    dynamicColor: Boolean,
     onThemeMode: (AppThemeMode) -> Unit,
     onAccent: (AppAccent) -> Unit,
+    onDynamicColor: (Boolean) -> Unit,
     onOpenStorage: () -> Unit,
     onOpenOffline: () -> Unit,
     backupMessage: String?,
@@ -65,7 +69,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
     var showLicenses by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(
@@ -77,7 +81,7 @@ fun SettingsScreen(
 
     LaunchedEffect(backupMessage) {
         backupMessage?.let {
-            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            snackbarHostState.showSnackbar(it)
             onBackupMessageShown()
         }
     }
@@ -130,6 +134,7 @@ fun SettingsScreen(
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Settings", fontWeight = FontWeight.SemiBold) },
@@ -161,6 +166,23 @@ fun SettingsScreen(
                         ) {
                             RadioButton(selected = themeMode == mode, onClick = { onThemeMode(mode) })
                             Text(themeLabel(mode), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                item {
+                    SettingsCard(title = "Material You") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Use system dynamic colours instead of Catppuccin",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(checked = dynamicColor, onCheckedChange = onDynamicColor)
                         }
                     }
                 }

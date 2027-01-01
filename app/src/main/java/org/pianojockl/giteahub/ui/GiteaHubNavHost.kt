@@ -454,13 +454,16 @@ private fun AppNavGraph(
             val viewModel: SettingsViewModel = viewModel(factory = factory)
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val accent by viewModel.accent.collectAsStateWithLifecycle()
+            val dynamicColor by viewModel.dynamicColor.collectAsStateWithLifecycle()
             val backupMessage by viewModel.backupMessage.collectAsStateWithLifecycle()
 
             SettingsScreen(
                 themeMode = themeMode,
                 accent = accent,
+                dynamicColor = dynamicColor,
                 onThemeMode = viewModel::setThemeMode,
                 onAccent = viewModel::setAccent,
+                onDynamicColor = viewModel::setDynamicColor,
                 onOpenStorage = { navController.navigate(ROUTE_STORAGE) },
                 onOpenOffline = { navController.navigate(ROUTE_OFFLINE) },
                 backupMessage = backupMessage,

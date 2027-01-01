@@ -75,7 +75,6 @@ class BrowseViewModel(
         lastSource = source
         _loading.value = true
         _error.value = null
-        _accountRepos.value = emptyList()
         viewModelScope.launch {
             repositories.accountRepos(accountId, source)
                 .onSuccess { _accountRepos.value = it }
@@ -88,9 +87,6 @@ class BrowseViewModel(
         if (query.isBlank()) return
         _loading.value = true
         _error.value = null
-        _exploreRepos.value = emptyList()
-        _exploreIssues.value = emptyList()
-        _exploreUsers.value = emptyList()
         viewModelScope.launch {
             when (tab) {
                 ExploreTab.REPOS -> repositories.searchRepositories(accountId, query)
@@ -221,5 +217,4 @@ class BrowseViewModel(
     }
 
     fun dismissMessage() { _message.value = null }
-    fun dismissError() { _error.value = null }
 }

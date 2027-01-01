@@ -219,7 +219,10 @@ private fun DashboardRepoRow(favorite: Favorite, trailing: String, onClick: () -
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${favorite.owner}/${favorite.repo}",
+                    buildString {
+                        append(favorite.owner)
+                        if (favorite.stars > 0L) append(" · ★ ${favorite.stars}")
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

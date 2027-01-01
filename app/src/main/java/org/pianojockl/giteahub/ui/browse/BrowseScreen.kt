@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -52,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +67,7 @@ import org.pianojockl.giteahub.ui.components.Avatar
 import org.pianojockl.giteahub.ui.components.ErrorBanner
 import org.pianojockl.giteahub.ui.components.InfoBanner
 import org.pianojockl.giteahub.ui.components.openInBrowser
+import kotlinx.coroutines.delay
 import org.pianojockl.giteahub.ui.relativeTime
 
 private enum class RepoFilter(val label: String) {
@@ -83,6 +88,7 @@ fun BrowseScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val accountRepos by viewModel.accountRepos.collectAsStateWithLifecycle()
     val exploreRepos by viewModel.exploreRepos.collectAsStateWithLifecycle()
@@ -105,7 +111,6 @@ fun BrowseScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var filterQuery by rememberSaveable { mutableStateOf("") }
     var repoFilter by rememberSaveable { mutableStateOf(RepoFilter.ALL.name) }
-    var searchNonce by remember { mutableIntStateOf(0) }
     var showCreate by remember { mutableStateOf(false) }
     var showUnadopted by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -126,9 +131,12 @@ fun BrowseScreen(
             viewModel.loadAccount(id, selectedSource)
         }
     }
-    LaunchedEffect(accountMode, selectedAccountId, exploreTab, searchNonce) {
+    LaunchedEffect(accountMode, selectedAccountId, exploreTab, query) {
         val id = selectedAccountId
-        if (!accountMode && id != null && query.isNotBlank()) viewModel.search(id, query, selectedExploreTab)
+        if (!accountMode && id != null && query.isNotBlank()) {
+            delay(450)
+            viewModel.search(id, query, selectedExploreTab)
+        }
     }
     LaunchedEffect(showUnadopted) {
         if (showUnadopted) selectedAccountId?.let(viewModel::loadUnadopted)
@@ -246,10 +254,7 @@ fun BrowseScreen(
                         ExploreTab.entries.forEach { tab ->
                             FilterChip(
                                 selected = selectedExploreTab == tab,
-                                onClick = {
-                                    exploreTab = tab.name
-                                    if (query.isNotBlank()) searchNonce++
-                                },
+                                onClick = { exploreTab = tab.name },
                                 label = { Text(tab.label) },
                             )
                         }
@@ -262,10 +267,18 @@ fun BrowseScreen(
                             onValueChange = { query = it },
                             label = { Text("Search ${selectedExploreTab.label.lowercase()}") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                focusManager.clearFocus()
+                                selectedAccountId?.let { viewModel.search(it, query, selectedExploreTab) }
+                            }),
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(
-                            onClick = { searchNonce++ },
+                            onClick = {
+                                focusManager.clearFocus()
+                                selectedAccountId?.let { viewModel.search(it, query, selectedExploreTab) }
+                            },
                             enabled = selectedAccountId != null && query.isNotBlank(),
                         ) { Icon(Icons.Filled.Search, contentDescription = "Search") }
                     }

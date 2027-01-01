@@ -19,6 +19,9 @@ class SettingsRepository(context: Context) {
     private val _accent = MutableStateFlow(AppAccent.fromStorage(prefs.getString(KEY_ACCENT, null)))
     val accent: StateFlow<AppAccent> = _accent.asStateFlow()
 
+    private val _dynamicColor = MutableStateFlow(prefs.getString(KEY_DYNAMIC_COLOR, null) == "true")
+    val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
+
     private val _fileSortField = MutableStateFlow(
         FileSortField.fromStorage(prefs.getString(KEY_SORT_FIELD, null)),
     )
@@ -47,6 +50,11 @@ class SettingsRepository(context: Context) {
     fun setAccent(accent: AppAccent) {
         prefs.edit().putString(KEY_ACCENT, accent.name).apply()
         _accent.value = accent
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        prefs.edit().putString(KEY_DYNAMIC_COLOR, enabled.toString()).apply()
+        _dynamicColor.value = enabled
     }
 
     fun setFileSortField(field: FileSortField) {
@@ -83,6 +91,7 @@ class SettingsRepository(context: Context) {
         editor.apply()
         _themeMode.value = AppThemeMode.fromStorage(prefs.getString(KEY_THEME, null))
         _accent.value = AppAccent.fromStorage(prefs.getString(KEY_ACCENT, null))
+        _dynamicColor.value = prefs.getString(KEY_DYNAMIC_COLOR, null) == "true"
         _fileSortField.value = FileSortField.fromStorage(prefs.getString(KEY_SORT_FIELD, null))
         _sortDirection.value = SortDirection.fromStorage(prefs.getString(KEY_SORT_DIRECTION, null))
         _repoSortField.value = RepoSortField.fromStorage(prefs.getString(KEY_REPO_SORT_FIELD, null))
@@ -95,6 +104,7 @@ class SettingsRepository(context: Context) {
     private companion object {
         const val KEY_THEME = "theme_mode"
         const val KEY_ACCENT = "accent"
+        const val KEY_DYNAMIC_COLOR = "dynamic_color"
         const val KEY_SORT_FIELD = "file_sort_field"
         const val KEY_SORT_DIRECTION = "file_sort_direction"
         const val KEY_REPO_SORT_FIELD = "repo_sort_field"
@@ -102,6 +112,7 @@ class SettingsRepository(context: Context) {
         val ALLOWED_KEYS = setOf(
             KEY_THEME,
             KEY_ACCENT,
+            KEY_DYNAMIC_COLOR,
             KEY_SORT_FIELD,
             KEY_SORT_DIRECTION,
             KEY_REPO_SORT_FIELD,

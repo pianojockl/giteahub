@@ -19,12 +19,14 @@ class SettingsViewModel(
 ) : ViewModel() {
     val themeMode: StateFlow<AppThemeMode> = settings.themeMode
     val accent: StateFlow<AppAccent> = settings.accent
+    val dynamicColor: StateFlow<Boolean> = settings.dynamicColor
 
     private val _backupMessage = MutableStateFlow<String?>(null)
     val backupMessage: StateFlow<String?> = _backupMessage.asStateFlow()
 
     fun setThemeMode(mode: AppThemeMode) = settings.setThemeMode(mode)
     fun setAccent(accent: AppAccent) = settings.setAccent(accent)
+    fun setDynamicColor(enabled: Boolean) = settings.setDynamicColor(enabled)
 
     fun exportBackup(uri: Uri) {
         viewModelScope.launch {

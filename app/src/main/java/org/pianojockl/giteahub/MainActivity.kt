@@ -37,10 +37,14 @@ class MainActivity : ComponentActivity() {
             val accent by container.settings.accent.collectAsStateWithLifecycle(
                 initialValue = AppAccent.MAUVE,
             )
+            val dynamicColor by container.settings.dynamicColor.collectAsStateWithLifecycle(
+                initialValue = false,
+            )
             val deepLink by pendingLink.collectAsStateWithLifecycle()
             GiteaHubTheme(
                 mode = themeMode,
                 accent = accent,
+                dynamicColor = dynamicColor,
                 systemDark = isSystemInDarkTheme(),
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {

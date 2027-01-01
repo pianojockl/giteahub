@@ -1,15 +1,18 @@
 package org.pianojockl.giteahub.ui.theme
 
+import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -122,9 +125,12 @@ private val GiteaHubShapes = Shapes(
 fun GiteaHubTheme(
     mode: AppThemeMode = AppThemeMode.SYSTEM,
     accent: AppAccent = AppAccent.MAUVE,
+    dynamicColor: Boolean = false,
     systemDark: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    val useDynamic = dynamicColor
     val palette = when (mode) {
         AppThemeMode.SYSTEM -> if (systemDark) Catppuccin.mocha else Catppuccin.latte
         AppThemeMode.LATTE -> Catppuccin.latte
@@ -135,7 +141,9 @@ fun GiteaHubTheme(
     val dark = palette != Catppuccin.latte
     val accentColor = palette.accent(accent)
     val onAccent = if (dark) palette.crust else palette.base
-    val scheme = if (dark) {
+    val scheme = if (useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else if (dark) {
         darkColorScheme(
             primary = accentColor,
             onPrimary = onAccent,
@@ -216,8 +224,6 @@ fun GiteaHubTheme(
         val activity = LocalActivity.current
         SideEffect {
             activity?.window?.let { window ->
-                window.statusBarColor = palette.base.toArgb()
-                window.navigationBarColor = palette.base.toArgb()
                 WindowCompat.getInsetsController(window, view).apply {
                     isAppearanceLightStatusBars = !dark
                     isAppearanceLightNavigationBars = !dark

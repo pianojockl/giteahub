@@ -61,7 +61,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.pianojockl.giteahub.data.RepositoryStore
+import org.pianojockl.giteahub.data.IssuesRepository
 import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.IssueComment
 import org.pianojockl.giteahub.data.model.IssueDetail
@@ -104,7 +104,7 @@ data class IssueDetailState(
     val noticeIsError: Boolean = false,
 )
 
-class IssuesViewModel(private val repositories: RepositoryStore, private val favoriteId: Long) : ViewModel() {
+class IssuesViewModel(private val repositories: IssuesRepository, private val favoriteId: Long) : ViewModel() {
     private val _state = MutableStateFlow(IssueListState())
     val state: StateFlow<IssueListState> = _state.asStateFlow()
     private var current = "open"
@@ -209,7 +209,7 @@ class IssuesViewModel(private val repositories: RepositoryStore, private val fav
 }
 
 class IssueDetailViewModel(
-    private val repositories: RepositoryStore,
+    private val repositories: IssuesRepository,
     private val favoriteId: Long,
     private val number: Long,
 ) : ViewModel() {

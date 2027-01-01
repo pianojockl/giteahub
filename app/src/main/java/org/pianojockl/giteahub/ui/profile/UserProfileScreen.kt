@@ -49,7 +49,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.pianojockl.giteahub.data.RepositoryStore
+import org.pianojockl.giteahub.data.ProfileRepository
 import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.RepoCandidate
 import org.pianojockl.giteahub.data.model.UserProfile
@@ -76,7 +76,7 @@ data class ProfileState(
 )
 
 class UserProfileViewModel(
-    private val repositories: RepositoryStore,
+    private val repositories: ProfileRepository,
     private val accountId: Long,
     private val login: String,
 ) : ViewModel() {

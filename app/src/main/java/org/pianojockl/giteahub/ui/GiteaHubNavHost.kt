@@ -901,7 +901,7 @@ private fun AppNavGraph(
         composable(ROUTE_NOTIFICATIONS) {
             val factory = remember(container) {
                 viewModelFactory {
-                    initializer { NotificationsViewModel(container.repositories, container.accounts) }
+                    initializer { NotificationsViewModel(container.repositories, container.accounts.accounts, container.repositories.favorites) }
                 }
             }
             val viewModel: NotificationsViewModel = viewModel(factory = factory)

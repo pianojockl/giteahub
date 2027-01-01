@@ -57,14 +57,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import org.pianojockl.giteahub.data.AccountRepository
-import org.pianojockl.giteahub.data.RepositoryStore
+import org.pianojockl.giteahub.data.NotificationsRepository
 import org.pianojockl.giteahub.data.friendlyMessage
 import org.pianojockl.giteahub.data.model.Account
 import org.pianojockl.giteahub.data.model.Favorite
@@ -85,12 +86,13 @@ data class NotificationsState(
 )
 
 class NotificationsViewModel(
-    private val repositories: RepositoryStore,
-    accountsRepository: AccountRepository,
+    private val repositories: NotificationsRepository,
+    accountsFlow: Flow<List<Account>>,
+    favoritesFlow: Flow<List<Favorite>> = flowOf(emptyList()),
 ) : ViewModel() {
-    val accounts: StateFlow<List<Account>> = accountsRepository.accounts
+    val accounts: StateFlow<List<Account>> = accountsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val favorites: StateFlow<List<Favorite>> = repositories.favorites
+    val favorites: StateFlow<List<Favorite>> = favoritesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _state = MutableStateFlow(NotificationsState())

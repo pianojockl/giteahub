@@ -71,7 +71,7 @@ class RepositoryStore(
     private val apiFactory: ForgeApiFactory,
     private val offline: OfflineStore,
     private val fileCache: FileCacheStore,
-) {
+) : IssuesRepository, NotificationsRepository, ProfileRepository {
     private val favoriteDao: FavoriteDao = database.favoriteDao()
     private val cacheDao = database.cacheDao()
     private val offlineDao = database.offlineDao()
@@ -884,7 +884,7 @@ class RepositoryStore(
     // ---------------------------------------------------------------------
 
     /** True when the favorite's account has an opt-in write token configured. */
-    suspend fun canEdit(favoriteId: Long): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun canEdit(favoriteId: Long): Boolean = withContext(Dispatchers.IO) {
         val favorite = favoriteDao.getById(favoriteId) ?: return@withContext false
         val account = accountForFavorite(favorite) ?: return@withContext false
         accounts.writeTokenFor(account.id) != null
@@ -1361,7 +1361,7 @@ class RepositoryStore(
         withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).searchUsers(query.trim(), organizations) } }
 
     /** Adds a repo found in Explore/browse to local favorites; uses the account when supplied. */
-    suspend fun addFavoriteFromRepo(repo: RepoCandidate, accountId: Long?): Result<Favorite> =
+    override suspend fun addFavoriteFromRepo(repo: RepoCandidate, accountId: Long?): Result<Favorite> =
         addFavorite(repo.htmlUrl, accountId)
 
     private suspend fun apiForFavorite(favoriteId: Long): ForgeApi {
@@ -1458,13 +1458,13 @@ class RepositoryStore(
             }
         }
 
-    suspend fun listIssues(favoriteId: Long, state: String, page: Int = 1): List<IssueSummary> =
+    override suspend fun listIssues(favoriteId: Long, state: String, page: Int): List<IssueSummary> =
         withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listIssues(favoriteDao.getById(favoriteId)!!.toRef(), state, page) }
 
-    suspend fun getIssue(favoriteId: Long, number: Long): IssueDetail =
+    override suspend fun getIssue(favoriteId: Long, number: Long): IssueDetail =
         withContext(Dispatchers.IO) { apiForFavorite(favoriteId).getIssue(favoriteDao.getById(favoriteId)!!.toRef(), number) }
 
-    suspend fun listIssueComments(favoriteId: Long, number: Long, page: Int = 1): List<IssueComment> =
+    override suspend fun listIssueComments(favoriteId: Long, number: Long, page: Int): List<IssueComment> =
         withContext(Dispatchers.IO) { apiForFavorite(favoriteId).listIssueComments(favoriteDao.getById(favoriteId)!!.toRef(), number, page) }
 
     suspend fun listPullRequests(favoriteId: Long, state: String, page: Int = 1): List<PullRequestSummary> =
@@ -1489,7 +1489,7 @@ class RepositoryStore(
     // Interactive issues and pull requests (write token required)
     // ---------------------------------------------------------------------
 
-    suspend fun addIssueComment(favoriteId: Long, number: Long, body: String): Result<IssueComment> =
+    override suspend fun addIssueComment(favoriteId: Long, number: Long, body: String): Result<IssueComment> =
         withContext(Dispatchers.IO) {
             runCatching {
                 require(body.isNotBlank()) { "Comment cannot be empty." }
@@ -1498,7 +1498,7 @@ class RepositoryStore(
             }
         }
 
-    suspend fun createIssue(favoriteId: Long, title: String, body: String): Result<IssueSummary> =
+    override suspend fun createIssue(favoriteId: Long, title: String, body: String): Result<IssueSummary> =
         withContext(Dispatchers.IO) {
             runCatching {
                 require(title.isNotBlank()) { "Issue title cannot be empty." }
@@ -1507,7 +1507,7 @@ class RepositoryStore(
             }
         }
 
-    suspend fun setIssueState(favoriteId: Long, number: Long, state: String): Result<Unit> =
+    override suspend fun setIssueState(favoriteId: Long, number: Long, state: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 require(state == "open" || state == "closed") { "Unsupported issue state." }
@@ -1550,19 +1550,19 @@ class RepositoryStore(
     // Notifications, profiles and release asset streaming
     // ---------------------------------------------------------------------
 
-    suspend fun listNotifications(accountId: Long): Result<List<NotificationItem>> =
+    override suspend fun listNotifications(accountId: Long): Result<List<NotificationItem>> =
         withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).listNotifications() } }
 
-    suspend fun markNotificationRead(accountId: Long, threadId: String): Result<Unit> =
+    override suspend fun markNotificationRead(accountId: Long, threadId: String): Result<Unit> =
         withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).markNotificationRead(threadId) } }
 
-    suspend fun markAllNotificationsRead(accountId: Long): Result<Unit> =
+    override suspend fun markAllNotificationsRead(accountId: Long): Result<Unit> =
         withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).markAllNotificationsRead() } }
 
-    suspend fun getUserProfile(accountId: Long, login: String): Result<UserProfile> =
+    override suspend fun getUserProfile(accountId: Long, login: String): Result<UserProfile> =
         withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).getUserProfile(login) } }
 
-    suspend fun getUserRepositories(accountId: Long, login: String, page: Int = 1): Result<List<RepoCandidate>> =
+    override suspend fun getUserRepositories(accountId: Long, login: String, page: Int): Result<List<RepoCandidate>> =
         withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).getUserRepositories(login, page) } }
 
     suspend fun streamReleaseAsset(favoriteId: Long, asset: ReleaseAsset, sink: (InputStream) -> Unit) =

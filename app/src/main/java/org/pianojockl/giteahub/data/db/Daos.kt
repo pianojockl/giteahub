@@ -141,6 +141,9 @@ interface CacheDao {
     @Query("SELECT * FROM file_cache ORDER BY lastAccessedAt ASC")
     suspend fun allFiles(): List<FileCacheEntity>
 
+    @Query("SELECT * FROM file_cache WHERE favoriteId = :favoriteId")
+    suspend fun filesForFavorite(favoriteId: Long): List<FileCacheEntity>
+
     @Query("DELETE FROM file_cache WHERE favoriteId = :favoriteId AND ref = :ref AND path = :path")
     suspend fun deleteFile(favoriteId: Long, ref: String, path: String)
 

@@ -65,13 +65,16 @@ data class PathDateEntity(
     val fetchedAt: Long,
 )
 
-/** Cached file bytes for recently viewed files, READMEs and images (LRU-evicted by size). */
+/**
+ * Metadata for cached file previews. Bytes live on the filesystem (see FileCacheStore);
+ * storing large BLOBs in SQLite overflows Android's CursorWindow.
+ */
 @Entity(tableName = "file_cache", primaryKeys = ["favoriteId", "ref", "path"])
 data class FileCacheEntity(
     val favoriteId: Long,
     val ref: String,
     val path: String,
-    val bytes: ByteArray,
+    val fileKey: String,
     val contentType: String?,
     val size: Long,
     val fetchedAt: Long,

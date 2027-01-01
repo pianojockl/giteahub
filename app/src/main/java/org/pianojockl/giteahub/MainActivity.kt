@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.pianojockl.giteahub.data.settings.AppAccent
 import org.pianojockl.giteahub.data.settings.AppThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.pianojockl.giteahub.data.DeepLinkParser
 import org.pianojockl.giteahub.ui.GiteaHubNavHost
 import org.pianojockl.giteahub.ui.theme.GiteaHubTheme
 
@@ -24,7 +25,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingLink.value = sharedLinkFrom(intent)
+        // Only consume the launch link once; rotations/theme changes must not re-open it.
+        if (savedInstanceState == null) pendingLink.value = sharedLinkFrom(intent)
 
         val container = (application as GiteaHubApp).container
 
@@ -55,9 +57,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingLink.value = sharedLinkFrom(intent)
+        // Only consume the launch link once; rotations/theme changes must not re-open it.
+        if (savedInstanceState == null) pendingLink.value = sharedLinkFrom(intent)
     }
 
-    private fun sharedLinkFrom(intent: Intent?): String? =
-        if (intent?.action == Intent.ACTION_VIEW) intent.dataString else null
+    private fun sharedLinkFrom(intent: Intent?): String? = when (intent?.action) {
+        Intent.ACTION_VIEW -> intent.dataString
+        Intent.ACTION_SEND ->
+            if (intent.type?.startsWith("text/") == true) {
+                DeepLinkParser.extractUrlFromSharedText(intent.getStringExtra(Intent.EXTRA_TEXT))
+            } else {
+                null
+            }
+        else -> null
+    }
 }

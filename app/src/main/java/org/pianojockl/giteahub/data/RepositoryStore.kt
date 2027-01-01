@@ -70,6 +70,7 @@ class RepositoryStore(
     private val accounts: AccountRepository,
     private val apiFactory: ForgeApiFactory,
     private val offline: OfflineStore,
+    private val fileCache: FileCacheStore,
 ) {
     private val favoriteDao: FavoriteDao = database.favoriteDao()
     private val cacheDao = database.cacheDao()
@@ -84,6 +85,11 @@ class RepositoryStore(
     /** Where the most recent directory listing for [path] at [refName] came from. */
     fun directoryOrigin(favoriteId: Long, refName: String, path: String): DataOrigin? =
         directoryOrigins[directoryKey(favoriteId, refName, path)]
+
+    private suspend fun deleteFileCacheForFavorite(favoriteId: Long) {
+        cacheDao.filesForFavorite(favoriteId).forEach { fileCache.delete(it.fileKey) }
+        cacheDao.deleteFilesForFavorite(favoriteId)
+    }
 
     val favorites: Flow<List<Favorite>> = favoriteDao.observeAll().map { list ->
         sortFavorites(list.map { it.toFavorite() })
@@ -190,7 +196,7 @@ class RepositoryStore(
         offline.removeSnapshot(id)
         cacheDao.deleteDirectoriesForFavorite(id)
         cacheDao.deletePathDatesForFavorite(id)
-        cacheDao.deleteFilesForFavorite(id)
+        deleteFileCacheForFavorite(id)
         cacheDao.deleteCommitPagesForFavorite(id)
         cacheDao.deleteCommitDetailsForFavorite(id)
         cacheDao.deleteTreeForFavorite(id)
@@ -400,34 +406,42 @@ class RepositoryStore(
         }
         val now = System.currentTimeMillis()
         val cached = cacheDao.getFile(favoriteId, refName, path)
-        if (!forceRefresh && cached != null && now - cached.fetchedAt < FILE_TTL_MS) {
+        val cachedBytes = cached?.let { meta -> fileCache.read(meta.fileKey) }
+        if (cached != null && cachedBytes == null) {
+            // The cache file was evicted or cleared outside the database; drop the stale row.
+            cacheDao.deleteFile(favoriteId, refName, path)
+        }
+        if (!forceRefresh && cached != null && cachedBytes != null && now - cached.fetchedAt < FILE_TTL_MS) {
             cacheDao.touchFile(favoriteId, refName, path, now)
-            return@withContext FilePayload(path, cached.bytes, cached.contentType)
+            return@withContext FilePayload(path, cachedBytes, cached.contentType)
         }
         try {
             val favorite = favoriteDao.getById(favoriteId)
                 ?: throw ForgeException(null, "This favorite no longer exists.")
             val payload = apiFor(favorite).getFileBytes(favorite.toRef(), refName, path)
-            cacheDao.putFile(
-                FileCacheEntity(
-                    favoriteId = favoriteId,
-                    ref = refName,
-                    path = path,
-                    bytes = payload.bytes,
-                    contentType = payload.contentType,
-                    size = payload.bytes.size.toLong(),
-                    fetchedAt = now,
-                    lastAccessedAt = now,
-                ),
-            )
-            trimFileCache()
+            val fileKey = fileCache.keyFor(favoriteId, refName, path)
+            if (fileCache.write(fileKey, payload.bytes)) {
+                cacheDao.putFile(
+                    FileCacheEntity(
+                        favoriteId = favoriteId,
+                        ref = refName,
+                        path = path,
+                        fileKey = fileKey,
+                        contentType = payload.contentType,
+                        size = payload.bytes.size.toLong(),
+                        fetchedAt = now,
+                        lastAccessedAt = now,
+                    ),
+                )
+                trimFileCache()
+            }
             payload
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!forceRefresh && cached != null && canFallbackToStale(e)) {
+            if (!forceRefresh && cached != null && cachedBytes != null && canFallbackToStale(e)) {
                 cacheDao.touchFile(favoriteId, refName, path, now)
-                FilePayload(path, cached.bytes, cached.contentType)
+                FilePayload(path, cachedBytes, cached.contentType)
             } else {
                 if (!forceRefresh) {
                     when (val local = offline.readFile(favoriteId, refName, path)) {
@@ -447,6 +461,7 @@ class RepositoryStore(
         for (file in files) {
             if (total <= FILE_CACHE_MAX_BYTES) break
             cacheDao.deleteFile(file.favoriteId, file.ref, file.path)
+            fileCache.delete(file.fileKey)
             total -= file.size
         }
     }
@@ -935,7 +950,7 @@ class RepositoryStore(
             draftDao.delete(favoriteId, branch, path)
             cacheDao.deleteDirectoriesForFavorite(favoriteId)
             cacheDao.deletePathDatesForFavorite(favoriteId)
-            cacheDao.deleteFilesForFavorite(favoriteId)
+            deleteFileCacheForFavorite(favoriteId)
             cacheDao.deleteCommitPagesForFavorite(favoriteId)
             cacheDao.deleteTreeForFavorite(favoriteId)
             // Cached commit details are immutable per SHA and stay valid for offline History.
@@ -1188,7 +1203,7 @@ class RepositoryStore(
         draftDao.delete(favoriteId, branch, path)
         cacheDao.deleteDirectoriesForFavorite(favoriteId)
         cacheDao.deletePathDatesForFavorite(favoriteId)
-        cacheDao.deleteFilesForFavorite(favoriteId)
+        deleteFileCacheForFavorite(favoriteId)
         cacheDao.deleteCommitPagesForFavorite(favoriteId)
         cacheDao.deleteTreeForFavorite(favoriteId)
         // Cached commit details are immutable per SHA and stay valid for offline History.
@@ -1401,7 +1416,7 @@ class RepositoryStore(
             )
             favoriteDao.update(entity)
             cacheDao.deleteDirectoriesForFavorite(favoriteId)
-            cacheDao.deleteFilesForFavorite(favoriteId)
+            deleteFileCacheForFavorite(favoriteId)
             cacheDao.deleteTreeForFavorite(favoriteId)
             updated.copy(topics = newTopics)
         }

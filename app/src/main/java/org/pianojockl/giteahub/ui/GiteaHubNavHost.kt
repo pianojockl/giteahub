@@ -34,6 +34,9 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import kotlinx.coroutines.flow.first
+import org.pianojockl.giteahub.data.DeepLinkDestination
+import org.pianojockl.giteahub.data.DeepLinkParser
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import org.pianojockl.giteahub.AppContainer
@@ -184,10 +187,31 @@ fun GiteaHubNavHost(
     val backStackEntry by navController.currentBackStackEntryAsState()
     LaunchedEffect(deepLink) {
         val link = deepLink ?: return@LaunchedEffect
-        onDeepLinkHandled()
-        val favorite = container.repositories.findFavoriteByUrl(link)
-        if (favorite != null) navController.navigate(repoRoute(favorite.id))
-        else navController.navigate(addRoute(link))
+        try {
+            // Wait until NavHost has installed its graph before navigating.
+            navController.currentBackStackEntryFlow.first()
+            val favorite = container.repositories.findFavoriteByUrl(link)
+            if (favorite != null) {
+                val destination = DeepLinkParser.parse(link)?.destination
+                val route = when (destination) {
+                    is DeepLinkDestination.Issue -> issueRoute(favorite.id, destination.number)
+                    is DeepLinkDestination.PullRequest -> pullRoute(favorite.id, destination.number)
+                    is DeepLinkDestination.File -> fileRoute(favorite.id, destination.ref, destination.path)
+                    is DeepLinkDestination.Commit -> commitRoute(favorite.id, destination.sha)
+                    DeepLinkDestination.Releases -> releasesRoute(favorite.id)
+                    DeepLinkDestination.Issues -> issuesRoute(favorite.id)
+                    DeepLinkDestination.Pulls -> pullsRoute(favorite.id)
+                    else -> repoRoute(favorite.id)
+                }
+                navController.navigate(route)
+            } else {
+                navController.navigate(addRoute(link))
+            }
+        } finally {
+            // Clear only after navigation; clearing earlier cancelled this coroutine
+            // while the suspend repository lookup was still running.
+            onDeepLinkHandled()
+        }
     }
     val currentRoute = backStackEntry?.destination?.route
     val showTopLevel = TOP_LEVEL_DESTINATIONS.any { it.route == currentRoute }

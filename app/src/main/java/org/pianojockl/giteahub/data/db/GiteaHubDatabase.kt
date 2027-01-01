@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CommitDetailCacheEntity::class,
         TreeCacheEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class GiteaHubDatabase : RoomDatabase() {
@@ -99,11 +99,29 @@ abstract class GiteaHubDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Replaces the SQLite BLOB file cache with filesystem-backed metadata.
+         * The old cache is regenerable and may contain rows too large for CursorWindow,
+         * so dropping it during migration is safe and avoids loading those rows.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `file_cache`")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `file_cache` (" +
+                        "`favoriteId` INTEGER NOT NULL, `ref` TEXT NOT NULL, `path` TEXT NOT NULL, " +
+                        "`fileKey` TEXT NOT NULL, `contentType` TEXT, `size` INTEGER NOT NULL, " +
+                        "`fetchedAt` INTEGER NOT NULL, `lastAccessedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`favoriteId`, `ref`, `path`))",
+                )
+            }
+        }
+
         fun create(context: Context): GiteaHubDatabase =
             androidx.room.Room.databaseBuilder(
                 context.applicationContext,
                 GiteaHubDatabase::class.java,
                 "giteahub.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
     }
 }

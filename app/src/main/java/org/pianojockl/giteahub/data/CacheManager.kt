@@ -13,7 +13,10 @@ data class CacheCategory(
 )
 
 /** Reports and clears the app's persistent caches. Offline snapshots are managed separately. */
-class CacheManager(private val database: GiteaHubDatabase) {
+class CacheManager(
+    private val database: GiteaHubDatabase,
+    private val fileCache: FileCacheStore,
+) {
 
     suspend fun stats(): List<CacheCategory> = withContext(Dispatchers.IO) {
         val c = database.cacheDao()
@@ -75,7 +78,10 @@ class CacheManager(private val database: GiteaHubDatabase) {
         val c = database.cacheDao()
         when (id) {
             ID_DIRECTORIES -> c.clearDirectories()
-            ID_FILES -> c.clearFiles()
+            ID_FILES -> {
+                fileCache.clear()
+                c.clearFiles()
+            }
             ID_DATES -> c.clearPathDates()
             ID_TREES -> c.clearTrees()
             ID_HISTORY -> c.clearCommitPages()
@@ -88,6 +94,7 @@ class CacheManager(private val database: GiteaHubDatabase) {
     suspend fun clearAllCaches() = withContext(Dispatchers.IO) {
         val c = database.cacheDao()
         c.clearDirectories()
+        fileCache.clear()
         c.clearFiles()
         c.clearPathDates()
         c.clearTrees()

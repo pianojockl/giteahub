@@ -71,6 +71,7 @@ class RepositoryStore(
     private val apiFactory: ForgeApiFactory,
     private val offline: OfflineStore,
     private val fileCache: FileCacheStore,
+    private val settings: org.pianojockl.giteahub.data.settings.SettingsRepository,
 ) : IssuesRepository, NotificationsRepository, ProfileRepository {
     private val favoriteDao: FavoriteDao = database.favoriteDao()
     private val cacheDao = database.cacheDao()
@@ -1570,14 +1571,14 @@ class RepositoryStore(
         withContext(Dispatchers.IO) {
             val favorite = favoriteDao.getById(favoriteId)
                 ?: throw ForgeException(null, "This favorite no longer exists.")
-            apiForFavorite(favorite).listWikiPages(favorite.toRef())
+            apiFor(favorite).listWikiPages(favorite.toRef())
         }
 
     suspend fun getWikiPage(favoriteId: Long, pageName: String): WikiPage =
         withContext(Dispatchers.IO) {
             val favorite = favoriteDao.getById(favoriteId)
                 ?: throw ForgeException(null, "This favorite no longer exists.")
-            apiForFavorite(favorite).getWikiPage(favorite.toRef(), pageName)
+            apiFor(favorite).getWikiPage(favorite.toRef(), pageName)
         }
 
     suspend fun streamReleaseAsset(favoriteId: Long, asset: ReleaseAsset, sink: (InputStream) -> Unit) =

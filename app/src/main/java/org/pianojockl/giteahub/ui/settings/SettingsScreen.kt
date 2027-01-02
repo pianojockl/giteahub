@@ -285,12 +285,12 @@ fun SettingsScreen(
             item {
                 SettingsCard(title = "Roadmap") {
                     Text(
-                        "Dashboard, adaptive navigation, Explore, notifications, profiles, repository " +
-                            "browsing/management, Markdown issues/PRs/releases with comments, issue creation, " +
-                            "close/reopen, PR merge and checks, commit status, deep links, branch ZIP and release asset " +
-                            "downloads, search/filter, file finder, cache management, backup/restore and editing are " +
-                            "implemented. Possible future work: configurable cache limits, inline PR review comments, " +
-                            "wiki, offline multi-branch snapshots, tablet list-detail layouts and string localization.",
+                        "Dashboard, adaptive navigation, Explore, notifications with exact deep links, profiles, " +
+                            "repository browsing/management, Markdown issues/PRs/releases with comments, issue creation, " +
+                            "close/reopen, PR merge and checks, commit status, Gitea wiki, deep links, branch ZIP and " +
+                            "release asset downloads, remembered branch/tag, cache limits, AMOLED theme, search/filter, " +
+                            "file finder, backup/restore and editing are implemented. Possible future work: inline PR " +
+                            "review comments, offline multi-branch snapshots, tablet list-detail layouts and string localization.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

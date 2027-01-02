@@ -10,7 +10,7 @@ Built with Kotlin and Jetpack Compose, in the Catppuccin colour palette.
 Planned work (UI improvements, new features, technical debt) is tracked in
 [ROADMAP.md](ROADMAP.md).
 
-## Features (1.0.0)
+## Features (1.1.0)
 
 - [x] Local favorites from GitHub and self-hosted Gitea/Forgejo, added by URL
 - [x] Browse an account's own/collaborator/organization repositories and its starred repositories, then add any of them to favorites
@@ -19,6 +19,11 @@ Planned work (UI improvements, new features, technical debt) is tracked in
 - [x] **Repository browser:** browse My repositories, Starred, Watched and Most visited sources for each account, with search/topic/archived/template filters, Add favorite, Star/Unstar, Watch/Unwatch, Fork and Create repository actions; Gitea/Forgejo admins can also adopt unadopted repositories
 - [x] **Repository settings:** edit name, description, private/archived flags, feature toggles (issues/wiki/pull requests), default branch and topics; list/add/remove collaborators; list stargazers/watchers/forks; transfer ownership; delete the repository (with confirmation)
 - [x] **Richer repository metadata:** archived/fork/private/template badges, topics, star/fork/watcher/open-issue counts and language percentages on the repository header
+- [x] **Wiki reader (Gitea/Forgejo):** repository menu → Wiki lists wiki pages and renders page Markdown natively
+- [x] **Notification deep links:** tapping a notification opens the exact issue, pull request, commit, file or releases screen in the matching favorite (or the browser if the repository is not a favorite)
+- [x] **Remembered branch/tag:** each favorite remembers the last browsed branch or tag and returns to it next time
+- [x] **Configurable file cache limit:** Settings → Storage & cache lets you choose 32/64/128/256/512 MB for the filesystem file/image LRU cache
+- [x] **AMOLED Black theme:** pure-black dark theme variant alongside Latte, Mocha, Macchiato and Frappé
 - [x] **Image viewer zoom & pan:** pinch to zoom, drag to pan, double-tap to toggle zoom, and Reset zoom in the image preview
 - [x] **Material You option:** on Android 12+ Settings can use system dynamic colours instead of the Catppuccin palette
 - [x] **UI polish:** debounced live Explore search with keyboard Search action, Snackbar notices in Settings, retry-capable error banners, shared Markdown image client, offline copy commit age, and dead-code cleanup
@@ -126,7 +131,7 @@ Editing is **off by default**. Add an optional **write token** when creating an 
 - Editing supports existing UTF-8 text files up to 512 KB. New files can be text up to 512 KB or uploaded binary files up to 2 MB; binary files cannot be edited, renamed or downloaded in-app afterwards (view/share/download existing binaries as before). Renaming is not implemented. Protected branches and server-side rules still apply.
 - Inline code-review comments on diff lines, review approval/request-changes flows, labels/milestones/assignees editing, editing existing issue/PR text, and issue/PR deletion are not implemented yet. Releases remain read-only (asset downloads are supported); all issue/PR write actions use the opt-in write token.
 - Comment-on-comment threading is shown as a flat list (the forge's parent relationship is not represented yet). Comment pagination loads 50 at a time via Load more.
-- Deep links cover github.com and www.github.com; arbitrary self-hosted Gitea/Forgejo hosts use the Android share sheet (Share → GiteaHub) or Add repository. Notification taps open the matching favorite repository when available, otherwise the browser (not the exact issue/PR screen yet).
+- Deep links cover github.com and www.github.com; arbitrary self-hosted Gitea/Forgejo hosts use the Android share sheet (Share → GiteaHub) or Add repository. Notification taps open the exact issue/PR/commit/file/releases screen when the repository is a favorite, otherwise the browser.
 - Wide screens get a navigation rail, but full two-pane tablet list-detail layouts are not implemented yet. UI strings remain mostly hardcoded in Kotlin; localization groundwork is still open. Material You colours require Android 12+; older devices keep the Catppuccin palette.
 - Explore and repository browsing require a connected account with a read token; public unauthenticated search is not supported yet. Starred/Watched lists and star/watch toggles are best-effort and depend on the forge's API permissions.
 - File-scoped history is fetched live and is not cached for offline use.
@@ -135,7 +140,8 @@ Editing is **off by default**. Add an optional **write token** when creating an 
 - PDFs are handed to an external viewer (or share target) from a temporary app-cache copy; GiteaHub has no built-in PDF renderer.
 - Heading anchors scroll within the currently open Markdown document. A link to an anchor in a different file opens that file, but does not jump to the heading yet.
 - Tokens are entered manually. Browser OAuth is not implemented yet.
-- The selected branch or tag is remembered while you stay in a repository's navigation stack; returning later starts on the default branch again.
+- The selected branch or tag is remembered per favorite and restored when you open it again. If the branch was deleted upstream, switch to another branch or tag from the picker.
+- Wiki reading is Gitea/Forgejo-only (GitHub wikis have no matching REST API; open them in the browser). Wiki links inside page Markdown are not rewritten to other wiki pages yet; external links and images work.
 
 ## APK herunterladen
 

@@ -61,6 +61,20 @@ list-detail layouts (item 20 remainder), full per-line virtualized diff
 comments, wiki, OAuth device flow, tokenless Explore, multi-branch snapshots,
 release editing, rename/move, share-target upload).
 
+### v1.1.0 (2026-01-02, target 1.1.0)
+
+- Exact notification deep links reused via shared `routeForFavorite`/`DeepLinkParser`
+  (opens issue, pull request, commit, file or releases inside the matching favorite).
+- Gitea/Forgejo wiki reader: page list + Markdown page view from the repository menu
+  (`WikiScreen`, `WikiViewModel`, wiki APIs/parsers and MockWebServer tests).
+- Remembered branch/tag per favorite (`RefStore` shared preferences; RepoViewModel
+  restores it on open and saves every change).
+- Configurable file/image cache limit (32–512 MB) in Settings → Storage & cache,
+  persisted/backed up via SettingsRepository and enforced by the filesystem LRU trim.
+- AMOLED Black theme mode added to the Catppuccin theme selector.
+- New tests: Gitea wiki endpoints/base64 decoding, GitHub unsupported wiki, RefStore,
+  SettingsRepository cache-limit/dynamic-color/backup round-trip.
+
 ### Still open after v0.9.0
 
 - Item 17 (string resources/localization) and the two-pane list-detail part of item 20

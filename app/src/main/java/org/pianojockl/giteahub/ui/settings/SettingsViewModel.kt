@@ -20,6 +20,7 @@ class SettingsViewModel(
     val themeMode: StateFlow<AppThemeMode> = settings.themeMode
     val accent: StateFlow<AppAccent> = settings.accent
     val dynamicColor: StateFlow<Boolean> = settings.dynamicColor
+    val cacheLimitMb: StateFlow<Int> = settings.cacheLimitMb
 
     private val _backupMessage = MutableStateFlow<String?>(null)
     val backupMessage: StateFlow<String?> = _backupMessage.asStateFlow()
@@ -27,6 +28,7 @@ class SettingsViewModel(
     fun setThemeMode(mode: AppThemeMode) = settings.setThemeMode(mode)
     fun setAccent(accent: AppAccent) = settings.setAccent(accent)
     fun setDynamicColor(enabled: Boolean) = settings.setDynamicColor(enabled)
+    fun setCacheLimitMb(mb: Int) = settings.setCacheLimitMb(mb)
 
     fun exportBackup(uri: Uri) {
         viewModelScope.launch {

@@ -9,6 +9,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import org.pianojockl.giteahub.data.AccountRepository
 import org.pianojockl.giteahub.data.CacheManager
+import org.pianojockl.giteahub.data.RefStore
 import org.pianojockl.giteahub.data.FileCacheStore
 import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.VisitStore
@@ -45,8 +46,9 @@ class AppContainer(context: Context) {
     val offline = OfflineStore(appContext, database)
     val fileCache = FileCacheStore(java.io.File(appContext.filesDir, "file-cache"))
     val accounts = AccountRepository(database.accountDao(), database.favoriteDao(), apiFactory)
-    val repositories = RepositoryStore(database, accounts, apiFactory, offline, fileCache)
+    val repositories = RepositoryStore(database, accounts, apiFactory, offline, fileCache, settings)
     val cacheManager = CacheManager(database, fileCache)
     val backup = BackupManager(appContext, database, settings)
     val visits = VisitStore(appContext)
+    val refs = RefStore(appContext)
 }

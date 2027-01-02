@@ -86,11 +86,14 @@ import org.pianojockl.giteahub.ui.settings.SettingsScreen
 import org.pianojockl.giteahub.ui.storage.StorageScreen
 import org.pianojockl.giteahub.ui.storage.StorageViewModel
 import org.pianojockl.giteahub.ui.settings.SettingsViewModel
+import org.pianojockl.giteahub.ui.wiki.WikiScreen
+import org.pianojockl.giteahub.ui.wiki.WikiViewModel
 
 private const val ROUTE_DASHBOARD = "dashboard"
 private const val ROUTE_FAVORITES = "favorites"
 private const val ROUTE_BROWSE = "browse?accountId={accountId}&accountMode={accountMode}"
 private const val ROUTE_RELEASES = "releases/{favoriteId}"
+private const val ROUTE_WIKI = "wiki/{favoriteId}"
 private const val ROUTE_ISSUES = "issues/{favoriteId}"
 private const val ROUTE_ISSUE = "issue/{favoriteId}/{number}"
 private const val ROUTE_PULLS = "pulls/{favoriteId}"
@@ -130,6 +133,7 @@ private fun browseRoute(accountId: Long? = null, accountMode: Boolean = false): 
     "browse?accountId=${accountId ?: -1L}&accountMode=$accountMode"
 
 private fun releasesRoute(favoriteId: Long): String = "releases/$favoriteId"
+private fun wikiRoute(favoriteId: Long): String = "wiki/$favoriteId"
 private fun issuesRoute(favoriteId: Long): String = "issues/$favoriteId"
 private fun issueRoute(favoriteId: Long, number: Long): String = "issue/$favoriteId/$number"
 private fun pullsRoute(favoriteId: Long): String = "pulls/$favoriteId"
@@ -176,6 +180,20 @@ private val TOP_LEVEL_DESTINATIONS = listOf(
     TopLevelDestination(ROUTE_SETTINGS, "Settings", Icons.Filled.Settings),
 )
 
+private fun routeForFavorite(favoriteId: Long, url: String): String {
+    val destination = DeepLinkParser.parse(url)?.destination
+    return when (destination) {
+        is DeepLinkDestination.Issue -> issueRoute(favoriteId, destination.number)
+        is DeepLinkDestination.PullRequest -> pullRoute(favoriteId, destination.number)
+        is DeepLinkDestination.File -> fileRoute(favoriteId, destination.ref, destination.path)
+        is DeepLinkDestination.Commit -> commitRoute(favoriteId, destination.sha)
+        DeepLinkDestination.Releases -> releasesRoute(favoriteId)
+        DeepLinkDestination.Issues -> issuesRoute(favoriteId)
+        DeepLinkDestination.Pulls -> pullsRoute(favoriteId)
+        else -> repoRoute(favoriteId)
+    }
+}
+
 @Composable
 fun GiteaHubNavHost(
     container: AppContainer,
@@ -192,18 +210,7 @@ fun GiteaHubNavHost(
             navController.currentBackStackEntryFlow.first()
             val favorite = container.repositories.findFavoriteByUrl(link)
             if (favorite != null) {
-                val destination = DeepLinkParser.parse(link)?.destination
-                val route = when (destination) {
-                    is DeepLinkDestination.Issue -> issueRoute(favorite.id, destination.number)
-                    is DeepLinkDestination.PullRequest -> pullRoute(favorite.id, destination.number)
-                    is DeepLinkDestination.File -> fileRoute(favorite.id, destination.ref, destination.path)
-                    is DeepLinkDestination.Commit -> commitRoute(favorite.id, destination.sha)
-                    DeepLinkDestination.Releases -> releasesRoute(favorite.id)
-                    DeepLinkDestination.Issues -> issuesRoute(favorite.id)
-                    DeepLinkDestination.Pulls -> pullsRoute(favorite.id)
-                    else -> repoRoute(favorite.id)
-                }
-                navController.navigate(route)
+                navController.navigate(routeForFavorite(favorite.id, link))
             } else {
                 navController.navigate(addRoute(link))
             }
@@ -455,15 +462,18 @@ private fun AppNavGraph(
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val accent by viewModel.accent.collectAsStateWithLifecycle()
             val dynamicColor by viewModel.dynamicColor.collectAsStateWithLifecycle()
+            val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
             val backupMessage by viewModel.backupMessage.collectAsStateWithLifecycle()
 
             SettingsScreen(
                 themeMode = themeMode,
                 accent = accent,
                 dynamicColor = dynamicColor,
+                cacheLimitMb = cacheLimitMb,
                 onThemeMode = viewModel::setThemeMode,
                 onAccent = viewModel::setAccent,
                 onDynamicColor = viewModel::setDynamicColor,
+                onCacheLimitMb = viewModel::setCacheLimitMb,
                 onOpenStorage = { navController.navigate(ROUTE_STORAGE) },
                 onOpenOffline = { navController.navigate(ROUTE_OFFLINE) },
                 backupMessage = backupMessage,
@@ -509,7 +519,7 @@ private fun AppNavGraph(
             val factory = remember(container, favoriteId) {
                 viewModelFactory {
                     initializer {
-                        RepoViewModel(container.repositories, container.settings, favoriteId, container.visits)
+                        RepoViewModel(container.repositories, container.settings, favoriteId, container.visits, container.refs)
                     }
                 }
             }
@@ -608,6 +618,7 @@ private fun AppNavGraph(
                 },
                 onOpenPdf = openPdf,
                 onOpenReleases = { navController.navigate(releasesRoute(favoriteId)) },
+                onOpenWiki = { navController.navigate(wikiRoute(favoriteId)) },
                 onOpenIssues = { navController.navigate(issuesRoute(favoriteId)) },
                 onOpenPullRequests = { navController.navigate(pullsRoute(favoriteId)) },
                 onOpenRepoSettings = { navController.navigate(repoSettingsRoute(favoriteId)) },
@@ -785,6 +796,18 @@ private fun AppNavGraph(
         }
 
         composable(
+            route = ROUTE_WIKI,
+            arguments = listOf(navArgument(ARG_FAVORITE_ID) { type = NavType.LongType }),
+        ) { entry ->
+            val favoriteId = entry.arguments?.getLong(ARG_FAVORITE_ID) ?: 0L
+            val factory = remember(container, favoriteId) {
+                viewModelFactory { initializer { WikiViewModel(container.repositories, favoriteId) } }
+            }
+            val viewModel: WikiViewModel = viewModel(factory = factory)
+            WikiScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+        }
+
+        composable(
             route = ROUTE_RELEASES,
             arguments = listOf(navArgument(ARG_FAVORITE_ID) { type = NavType.LongType }),
         ) { entry ->
@@ -907,7 +930,7 @@ private fun AppNavGraph(
             val viewModel: NotificationsViewModel = viewModel(factory = factory)
             NotificationsScreen(
                 viewModel = viewModel,
-                onOpenFavorite = { navController.navigate(repoRoute(it)) },
+                onOpenNotification = { favoriteId, url -> navController.navigate(routeForFavorite(favoriteId, url)) },
                 onBack = { navController.popBackStack() },
             )
         }

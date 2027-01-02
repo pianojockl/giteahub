@@ -27,4 +27,19 @@ class VisitStoreTest {
         val reloaded = VisitStore(context)
         assertEquals(2, reloaded.visits.value[7L]?.count)
     }
+
+    @Test
+    fun refStoreRemembersAndClearsPerFavorite() {
+        val context: Context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("giteahub_refs", Context.MODE_PRIVATE).edit().clear().commit()
+        val store = RefStore(context)
+        assertEquals(null, store.refFor(1L))
+        store.setRef(1L, "feature/test")
+        store.setRef(2L, "v2.0")
+        assertEquals("feature/test", RefStore(context).refFor(1L))
+        assertEquals("v2.0", store.refFor(2L))
+        store.clear(1L)
+        assertEquals(null, store.refFor(1L))
+        assertEquals("v2.0", store.refFor(2L))
+    }
 }

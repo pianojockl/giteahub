@@ -88,6 +88,12 @@ object Catppuccin {
         blue = c(0x8AADF4), lavender = c(0xB7BDF8),
     )
 
+    val amoled = mocha.copy(
+        base = c(0x000000), mantle = c(0x0B0B0B), crust = c(0x000000),
+        surface0 = c(0x181818), surface1 = c(0x262626), surface2 = c(0x353535),
+        overlay0 = c(0x5A5A5A), overlay1 = c(0x707070), overlay2 = c(0x858585),
+    )
+
     val frappe = CatppuccinPalette(
         base = c(0x303446), mantle = c(0x292C3C), crust = c(0x232634),
         surface0 = c(0x414559), surface1 = c(0x51576D), surface2 = c(0x626880),
@@ -137,6 +143,7 @@ fun GiteaHubTheme(
         AppThemeMode.MOCHA -> Catppuccin.mocha
         AppThemeMode.MACCHIATO -> Catppuccin.macchiato
         AppThemeMode.FRAPPE -> Catppuccin.frappe
+        AppThemeMode.AMOLED -> Catppuccin.amoled
     }
     val dark = palette != Catppuccin.latte
     val accentColor = palette.accent(accent)

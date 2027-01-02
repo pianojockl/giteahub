@@ -6,7 +6,8 @@ enum class AppThemeMode {
     LATTE,
     MOCHA,
     MACCHIATO,
-    FRAPPE;
+    FRAPPE,
+    AMOLED;
 
     companion object {
         fun fromStorage(value: String?): AppThemeMode =

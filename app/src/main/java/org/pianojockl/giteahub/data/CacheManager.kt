@@ -32,7 +32,7 @@ class CacheManager(
             CacheCategory(
                 id = ID_FILES,
                 title = "Files & images",
-                description = "README, Markdown, source and image previews. Limited to 64 MB with LRU eviction.",
+                description = "README, Markdown, source and image previews. Limited by the cache limit in Settings with LRU eviction.",
                 bytes = c.fileBytes(),
                 entries = c.fileCount(),
             ),

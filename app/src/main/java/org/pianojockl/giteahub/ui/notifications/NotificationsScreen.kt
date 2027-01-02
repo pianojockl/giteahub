@@ -159,7 +159,7 @@ class NotificationsViewModel(
 @Composable
 fun NotificationsScreen(
     viewModel: NotificationsViewModel,
-    onOpenFavorite: (Long) -> Unit,
+    onOpenNotification: (Long, String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -294,7 +294,7 @@ fun NotificationsScreen(
                                 ),
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     selectedAccountId?.let { viewModel.markRead(it, item) }
-                                    if (favorite != null) onOpenFavorite(favorite.id)
+                                    if (favorite != null) onOpenNotification(favorite.id, item.htmlUrl)
                                     else if (item.htmlUrl.isNotBlank()) openInBrowser(context, item.htmlUrl)
                                 },
                             ) {

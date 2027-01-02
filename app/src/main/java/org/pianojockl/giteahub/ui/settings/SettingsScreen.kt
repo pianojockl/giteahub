@@ -57,9 +57,11 @@ fun SettingsScreen(
     themeMode: AppThemeMode,
     accent: AppAccent,
     dynamicColor: Boolean,
+    cacheLimitMb: Int,
     onThemeMode: (AppThemeMode) -> Unit,
     onAccent: (AppAccent) -> Unit,
     onDynamicColor: (Boolean) -> Unit,
+    onCacheLimitMb: (Int) -> Unit,
     onOpenStorage: () -> Unit,
     onOpenOffline: () -> Unit,
     backupMessage: String?,
@@ -211,6 +213,23 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
+                    Text(
+                        "File & image cache limit (LRU)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(32, 64, 128, 256, 512).forEach { mb ->
+                            FilterChip(
+                                selected = cacheLimitMb == mb,
+                                onClick = { onCacheLimitMb(mb) },
+                                label = { Text("$mb MB") },
+                            )
+                        }
+                    }
                     TextButton(onClick = onOpenStorage) { Text("Manage storage & cache") }
                 }
             }
@@ -300,6 +319,7 @@ private fun themeLabel(mode: AppThemeMode): String = when (mode) {
     AppThemeMode.LATTE -> "Latte (light)"
     AppThemeMode.MOCHA -> "Mocha (dark)"
     AppThemeMode.MACCHIATO -> "Macchiato (dark)"
+    AppThemeMode.AMOLED -> "AMOLED Black (dark)"
     AppThemeMode.FRAPPE -> "Frappé (dark)"
 }
 

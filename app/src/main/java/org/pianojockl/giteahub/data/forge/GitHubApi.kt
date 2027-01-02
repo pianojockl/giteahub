@@ -677,4 +677,11 @@ internal class GitHubApi(
         http.stream(url, "application/octet-stream", sink)
     }
 
+
+    override suspend fun listWikiPages(ref: RepoRef): List<WikiPageInfo> =
+        throw ForgeException(null, "Reading wikis is only supported for Gitea/Forgejo repositories.")
+
+    override suspend fun getWikiPage(ref: RepoRef, pageName: String): WikiPage =
+        throw ForgeException(null, "Reading wikis is only supported for Gitea/Forgejo repositories.")
+
 }

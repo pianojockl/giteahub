@@ -458,8 +458,9 @@ class RepositoryStore(
     private suspend fun trimFileCache() {
         val files = cacheDao.allFiles()
         var total = files.sumOf { it.size }
+        val maxBytes = settings.cacheLimitMb.value.toLong() * 1024 * 1024
         for (file in files) {
-            if (total <= FILE_CACHE_MAX_BYTES) break
+            if (total <= maxBytes) break
             cacheDao.deleteFile(file.favoriteId, file.ref, file.path)
             fileCache.delete(file.fileKey)
             total -= file.size
@@ -1564,6 +1565,20 @@ class RepositoryStore(
 
     override suspend fun getUserRepositories(accountId: Long, login: String, page: Int): Result<List<RepoCandidate>> =
         withContext(Dispatchers.IO) { runCatching { apiForAccount(accountId).getUserRepositories(login, page) } }
+
+    suspend fun listWikiPages(favoriteId: Long): List<WikiPageInfo> =
+        withContext(Dispatchers.IO) {
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            apiForFavorite(favorite).listWikiPages(favorite.toRef())
+        }
+
+    suspend fun getWikiPage(favoriteId: Long, pageName: String): WikiPage =
+        withContext(Dispatchers.IO) {
+            val favorite = favoriteDao.getById(favoriteId)
+                ?: throw ForgeException(null, "This favorite no longer exists.")
+            apiForFavorite(favorite).getWikiPage(favorite.toRef(), pageName)
+        }
 
     suspend fun streamReleaseAsset(favoriteId: Long, asset: ReleaseAsset, sink: (InputStream) -> Unit) =
         withContext(Dispatchers.IO) {

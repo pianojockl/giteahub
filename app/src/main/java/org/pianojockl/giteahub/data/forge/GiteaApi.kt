@@ -667,4 +667,34 @@ internal class GiteaApi(
         http.stream(url, "application/octet-stream", sink)
     }
 
+
+    override suspend fun listWikiPages(ref: RepoRef): List<WikiPageInfo> {
+        val element = http.getJson("${repoUrl(ref)}/wiki/pages")
+        val array = element as? JsonArray ?: (element as? JsonObject)?.arr("data") ?: return emptyList()
+        return array.mapNotNull { item ->
+            val obj = item as? JsonObject ?: return@mapNotNull null
+            val title = obj.str("title")?.takeIf { it.isNotBlank() }
+                ?: obj.str("sub_url")?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            WikiPageInfo(title = title, htmlUrl = obj.str("html_url")?.takeIf { it.isNotBlank() })
+        }
+    }
+
+    override suspend fun getWikiPage(ref: RepoRef, pageName: String): WikiPage {
+        val obj = http.getJson("${repoUrl(ref)}/wiki/page/${encPath(pageName)}").asObjectOrNull()
+            ?: throw ForgeException(null, "Unexpected wiki response from the Gitea server.")
+        val encoded = obj.str("content_base64").orEmpty()
+        val markdown = if (encoded.isNotBlank()) {
+            runCatching { String(java.util.Base64.getDecoder().decode(encoded), Charsets.UTF_8) }
+                .getOrElse { obj.str("content").orEmpty() }
+        } else {
+            obj.str("content").orEmpty()
+        }
+        return WikiPage(
+            title = obj.str("title")?.takeIf { it.isNotBlank() } ?: pageName,
+            markdown = markdown,
+            htmlUrl = obj.str("html_url")?.takeIf { it.isNotBlank() },
+        )
+    }
+
 }

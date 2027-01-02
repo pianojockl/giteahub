@@ -182,6 +182,17 @@ data class PullRequestDetail(
     val baseSha: String,
 )
 
+data class WikiPageInfo(
+    val title: String,
+    val htmlUrl: String? = null,
+)
+
+data class WikiPage(
+    val title: String,
+    val markdown: String,
+    val htmlUrl: String? = null,
+)
+
 data class ReleaseAsset(
     val name: String,
     val size: Long,

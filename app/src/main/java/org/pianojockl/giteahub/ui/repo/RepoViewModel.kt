@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.pianojockl.giteahub.data.RefStore
 import org.pianojockl.giteahub.data.RepositoryStore
 import org.pianojockl.giteahub.data.VisitStore
 import org.pianojockl.giteahub.data.friendlyMessage
@@ -34,6 +35,7 @@ class RepoViewModel(
     private val settings: SettingsRepository,
     private val favoriteId: Long,
     private val visits: VisitStore,
+    private val refStore: RefStore,
 ) : ViewModel() {
 
     val favorite: StateFlow<Favorite?> = repositories.observeFavorite(favoriteId)
@@ -154,7 +156,7 @@ class RepoViewModel(
                 _error.value = "This favorite no longer exists."
                 return@launch
             }
-            _currentRef.value = favorite.defaultBranch
+            _currentRef.value = refStore.refFor(favoriteId) ?: favorite.defaultBranch
             loadDirectory("")
             loadReadme()
             if (_tab.value == 2) loadCommits(reset = true)
@@ -338,6 +340,7 @@ class RepoViewModel(
     fun selectRef(refName: String) {
         if (refName.isBlank() || refName == _currentRef.value) return
         _currentRef.value = refName
+        refStore.setRef(favoriteId, refName)
         dateCache.clear()
         entryDates = emptyMap()
         _datesLoading.value = false

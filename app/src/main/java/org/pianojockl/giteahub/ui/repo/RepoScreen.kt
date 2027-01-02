@@ -162,6 +162,7 @@ fun RepoScreen(
     onOpenFile: (String) -> Unit,
     onOpenPdf: (String) -> Unit,
     onOpenReleases: () -> Unit,
+    onOpenWiki: () -> Unit,
     onOpenIssues: () -> Unit,
     onOpenPullRequests: () -> Unit,
     onOpenRepoSettings: () -> Unit,
@@ -349,6 +350,9 @@ fun RepoScreen(
                                 },
                             )
                             DropdownMenuItem(text = { Text("Releases") }, onClick = { authoringMenuOpen = false; onOpenReleases() })
+                            if (favorite?.kind == ForgeKind.GITEA) {
+                                DropdownMenuItem(text = { Text("Wiki") }, onClick = { authoringMenuOpen = false; onOpenWiki() })
+                            }
                             DropdownMenuItem(text = { Text("Issues") }, onClick = { authoringMenuOpen = false; onOpenIssues() })
                             DropdownMenuItem(text = { Text("Pull requests") }, onClick = { authoringMenuOpen = false; onOpenPullRequests() })
                             if (canWrite) {

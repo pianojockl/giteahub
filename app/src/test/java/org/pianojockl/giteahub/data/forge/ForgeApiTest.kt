@@ -741,4 +741,42 @@ class ForgeApiTest {
         }
     }
 
+
+    @Test
+    fun giteaWikiListsAndDecodesPages() {
+        runBlocking {
+            server.enqueue(
+                MockResponse().setBody(
+                    """[{"title":"Home","html_url":"https://gitea/owner/repo/wiki/Home","sub_url":"/owner/repo/wiki/Home"},{"title":"Install Guide","html_url":"https://gitea/owner/repo/wiki/Install-Guide"}]""",
+                ),
+            )
+            val content = "# Hello\n\nWiki content"
+            val encoded = java.util.Base64.getEncoder().encodeToString(content.toByteArray())
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"title":"Home","content_base64":"$encoded","html_url":"https://gitea/owner/repo/wiki/Home"}""",
+                ),
+            )
+            val api = GiteaApi(client, server.url("/").toString().trimEnd('/'), "gtok")
+            val giteaRef = ref.copy(kind = ForgeKind.GITEA, serverUrl = server.url("/").toString().trimEnd('/'))
+            val pages = api.listWikiPages(giteaRef)
+            assertEquals(listOf("Home", "Install Guide"), pages.map { it.title })
+            assertEquals("https://gitea/owner/repo/wiki/Home", pages.first().htmlUrl)
+            val page = api.getWikiPage(giteaRef, "Home")
+            assertEquals("Home", page.title)
+            assertEquals(content, page.markdown)
+            assertEquals("/api/v1/repos/owner/repo/wiki/pages", server.takeRequest().path)
+            assertEquals("/api/v1/repos/owner/repo/wiki/page/Home", server.takeRequest().path)
+        }
+    }
+
+    @Test
+    fun githubWikiIsReportedUnsupported() {
+        runBlocking {
+            val api = GitHubApi(client, "tok", apiBase())
+            val error = runCatching { api.listWikiPages(ref) }.exceptionOrNull()
+            assertTrue(error is ForgeException)
+        }
+    }
+
 }

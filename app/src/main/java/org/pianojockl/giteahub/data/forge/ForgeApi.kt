@@ -28,6 +28,8 @@ import org.pianojockl.giteahub.data.model.SocialKind
 import org.pianojockl.giteahub.data.model.TreeListing
 import org.pianojockl.giteahub.data.model.UserProfile
 import org.pianojockl.giteahub.data.model.UserSummary
+import org.pianojockl.giteahub.data.model.WikiPage
+import org.pianojockl.giteahub.data.model.WikiPageInfo
 import java.io.InputStream
 
 /** A readable error from a forge API. */
@@ -182,6 +184,10 @@ interface ForgeApi {
     suspend fun getUserProfile(login: String): UserProfile
     suspend fun getUserRepositories(login: String, page: Int = 1): List<RepoCandidate>
     suspend fun streamReleaseAsset(ref: RepoRef, asset: ReleaseAsset, sink: (InputStream) -> Unit)
+
+    // Wiki (Gitea/Forgejo)
+    suspend fun listWikiPages(ref: RepoRef): List<WikiPageInfo>
+    suspend fun getWikiPage(ref: RepoRef, pageName: String): WikiPage
 
     // Issue and pull request writes (require the opt-in write token)
     suspend fun addIssueComment(ref: RepoRef, number: Long, body: String): IssueComment
